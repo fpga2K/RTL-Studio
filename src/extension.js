@@ -3,11 +3,22 @@
 const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
+const { execFile } = require('child_process');
 const { elaborateModule, extractModuleName, findInstantiatedDut } = require('./yosysRunner');
 const { HdlProjectIndex, isHdlFile } = require('./hdlIndex');
 const { registerHdlLanguageFeatures } = require('./hdlLanguageFeatures');
 const { HdlDiagnosticsManager } = require('./hdlDiagnostics');
 const { HdlHierarchyProvider } = require('./hdlHierarchyView');
+const { RtlProjectManager } = require('./projectManager');
+const {
+  ProjectsTreeProvider,
+  FilesLibrariesTreeProvider,
+  WatchersTreeProvider,
+  TasksTreeProvider,
+  TestbenchesTreeProvider,
+  TestbenchOutputTreeProvider,
+  ConfigurationWebviewProvider
+} = require('./sidebarViews');
 
 let currentPanel = null;
 let currentGraph = null;
@@ -451,22 +462,48 @@ function setStatusReady(hdlIndex) {
 
 function activate(context) {
   const hdlIndex = new HdlProjectIndex();
+  const primaryRoot = (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0])
+    ? vscode.workspace.workspaceFolders[0].uri.fsPath
+    : '';
+  const projectManager = new RtlProjectManager(primaryRoot);
+  projectManager.initialize();
+
+  const outputChannel = typeof vscode.window.createOutputChannel === 'function'
+    ? vscode.window.createOutputChannel('RTL Studio')
+    : { appendLine: () => {}, clear: () => {}, show: () => {}, dispose: () => {} };
 
   // 1. Create bottom status bar progress indicator immediately
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
-  statusBarItem.command = 'rtlSchematic.refreshHierarchy';
+  statusBarItem.command = 'rtlStudio.openSidebar';
   statusBarItem.text = '$(sync~spin) RTL Studio: Indexing HDL workspace…';
-  statusBarItem.tooltip = 'RTL Studio is indexing HDL files for Go to Definition & Find References.';
+  statusBarItem.tooltip = 'RTL Studio — click to open Project & Extension Settings sidebar.';
   statusBarItem.show();
 
   // 2. Register ALL commands, menus, providers, and views IMMEDIATELY (0 ms blocking!)
   registerHdlLanguageFeatures(context, hdlIndex);
 
+  const projectsProvider = new ProjectsTreeProvider(projectManager);
+  const filesProvider = new FilesLibrariesTreeProvider(projectManager);
   const hierarchyProvider = new HdlHierarchyProvider(hdlIndex);
+  const watchersProvider = new WatchersTreeProvider(projectManager);
+  const tasksProvider = new TasksTreeProvider();
+  const testbenchesProvider = new TestbenchesTreeProvider(projectManager, hdlIndex);
+  const tbOutputProvider = new TestbenchOutputTreeProvider(projectManager);
+  const configProvider = new ConfigurationWebviewProvider(context, projectManager, getYosysPath);
+
+  const projectsView = vscode.window.createTreeView('rtlStudio.projectsView', { treeDataProvider: projectsProvider });
+  const filesView = vscode.window.createTreeView('rtlStudio.filesView', { treeDataProvider: filesProvider, showCollapseAll: true });
   const treeView = vscode.window.createTreeView('rtlSchematic.hierarchyView', {
     treeDataProvider: hierarchyProvider,
     showCollapseAll: true
   });
+  const watchersView = vscode.window.createTreeView('rtlStudio.watchersView', { treeDataProvider: watchersProvider });
+  const tasksView = vscode.window.createTreeView('rtlStudio.tasksView', { treeDataProvider: tasksProvider });
+  const testbenchesView = vscode.window.createTreeView('rtlStudio.testbenchesView', { treeDataProvider: testbenchesProvider });
+  const tbOutputView = vscode.window.createTreeView('rtlStudio.tbOutputView', { treeDataProvider: tbOutputProvider });
+  const configViewReg = typeof vscode.window.registerWebviewViewProvider === 'function'
+    ? vscode.window.registerWebviewViewProvider('rtlStudio.configurationView', configProvider)
+    : { dispose: () => {} };
 
   const diagManager = new HdlDiagnosticsManager(getYosysPath, {
     onStart: (msg) => setStatusBusy(msg),
@@ -512,7 +549,18 @@ function activate(context) {
           }
         });
       }
+      for (const sf of projectManager.getResolvedSourceFolders()) {
+        if (sf.absPath && fs.existsSync(sf.absPath)) {
+          await hdlIndex.scanDirectoryAsync(sf.absPath);
+        }
+      }
+      for (const lf of projectManager.getResolvedLibraryFiles()) {
+        if (lf.absPath && fs.existsSync(lf.absPath)) {
+          hdlIndex.indexFileFromDisk(lf.absPath);
+        }
+      }
       hierarchyProvider.refresh();
+      testbenchesProvider.refresh();
     } finally {
       setStatusReady(hdlIndex);
     }
@@ -597,13 +645,196 @@ function activate(context) {
     }
   });
 
+  // RTL Studio Sidebar & Project/Library/Extension Settings Commands
+  const studioCmds = [
+    vscode.commands.registerCommand('rtlStudio.openSidebar', async () => {
+      await vscode.commands.executeCommand('workbench.view.extension.rtlStudio');
+    }),
+    vscode.commands.registerCommand('rtlStudio.addProject', async () => {
+      const name = await vscode.window.showInputBox({ prompt: 'New RTL Project Name', placeHolder: 'e.g. mdp3_orderbook' });
+      if (name) { projectManager.addProject(name); }
+    }),
+    vscode.commands.registerCommand('rtlStudio.selectProject', (name) => {
+      if (name) { projectManager.setActiveProject(name); runBackgroundIndex(); }
+    }),
+    vscode.commands.registerCommand('rtlStudio.removeProject', (node) => {
+      if (node && node.projectName) projectManager.removeProject(node.projectName);
+    }),
+    vscode.commands.registerCommand('rtlStudio.addSourceFolder', async () => {
+      const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, openLabel: 'Add RTL Source Folder' });
+      if (!picked || !picked[0]) return;
+      const folderPath = picked[0].fsPath;
+      const defaultLib = path.basename(folderPath) || 'rtl';
+      const libName = await vscode.window.showInputBox({ prompt: 'Assign files in this folder to Library:', value: defaultLib });
+      if (!libName) return;
+      projectManager.addSourceFolder(folderPath, libName);
+      await runBackgroundIndex();
+    }),
+    vscode.commands.registerCommand('rtlStudio.removeSourceFolder', (node) => {
+      if (node && node.folderPath) projectManager.removeSourceFolder(node.folderPath);
+    }),
+    vscode.commands.registerCommand('rtlStudio.addLibrary', async () => {
+      const name = await vscode.window.showInputBox({ prompt: 'New HDL Library Name', placeHolder: 'e.g. rtl, tb, ip_core, work' });
+      if (name) projectManager.addLibrary(name);
+    }),
+    vscode.commands.registerCommand('rtlStudio.removeLibrary', (node) => {
+      if (node && node.libraryName) projectManager.removeLibrary(node.libraryName);
+    }),
+    vscode.commands.registerCommand('rtlStudio.addFilesToLibrary', async (node) => {
+      let libName = node && node.libraryName;
+      if (!libName) {
+        const proj = projectManager.getActiveProject();
+        const libs = (proj && proj.libraries || []).map(l => l.name);
+        libName = await vscode.window.showQuickPick(libs.length ? libs : ['rtl'], { placeHolder: 'Select target library' });
+      }
+      if (!libName) return;
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: true, canSelectFolders: false, canSelectMany: true,
+        filters: { 'HDL Files': ['sv', 'svh', 'v', 'vh', 'vhd', 'vhdl'] },
+        openLabel: `Add to ${libName}`
+      });
+      if (!picked || !picked.length) return;
+      projectManager.addFilesToLibrary(libName, picked.map(u => u.fsPath));
+      await runBackgroundIndex();
+    }),
+    vscode.commands.registerCommand('rtlStudio.removeFileFromLibrary', (node) => {
+      if (node && node.libraryName && node.relPath) {
+        projectManager.removeFileFromLibrary(node.libraryName, node.relPath);
+      }
+    }),
+    vscode.commands.registerCommand('rtlStudio.addWatcher', async () => {
+      const picked = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: true, canSelectMany: false, openLabel: 'Watch Folder or Filelist' });
+      if (!picked || !picked[0]) return;
+      const p = picked[0].fsPath;
+      const isDir = fs.existsSync(p) && fs.statSync(p).isDirectory();
+      projectManager.addWatcher(p, isDir ? 'folder' : 'filelist');
+    }),
+    vscode.commands.registerCommand('rtlStudio.removeWatcher', (node) => {
+      if (node && node.watcherPath) projectManager.removeWatcher(node.watcherPath);
+    }),
+    vscode.commands.registerCommand('rtlStudio.importFilelist', async () => {
+      const picked = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, filters: { 'Filelist': ['f', 'flist', 'txt'] }, openLabel: 'Import Filelist' });
+      if (!picked || !picked[0]) return;
+      const count = projectManager.importFilelist(picked[0].fsPath);
+      await runBackgroundIndex();
+      vscode.window.showInformationMessage(`Imported ${count} HDL files into project libraries.`);
+    }),
+    vscode.commands.registerCommand('rtlStudio.exportFilelist', async () => {
+      const defaultUri = primaryRoot ? vscode.Uri.file(path.join(primaryRoot, 'filelist.f')) : undefined;
+      const saveUri = await vscode.window.showSaveDialog({ defaultUri, filters: { 'Filelist': ['f'] } });
+      if (!saveUri) return;
+      const count = projectManager.exportFilelist(saveUri.fsPath);
+      vscode.window.showInformationMessage(`Exported ${count} files to ${saveUri.fsPath}`);
+    }),
+    vscode.commands.registerCommand('rtlStudio.lintProject', async () => {
+      if (vscode.window.activeTextEditor) {
+        diagManager.scheduleLint(vscode.window.activeTextEditor.document, 50);
+      } else {
+        const files = projectManager.getResolvedLibraryFiles();
+        if (files.length && fs.existsSync(files[0].absPath)) {
+          const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(files[0].absPath));
+          diagManager.scheduleLint(doc, 50);
+        }
+      }
+    }),
+    vscode.commands.registerCommand('rtlStudio.runTestbench', async (node) => {
+      if (!node || !node.file) return;
+      const tbName = node.moduleType || path.basename(node.file);
+      setStatusBusy(`Compiling testbench ${tbName}…`);
+      const t0 = Date.now();
+      try {
+        const binDir = path.dirname(getYosysPath());
+        const tool = node.isVhdl ? path.join(binDir, 'ghdl') : path.join(binDir, 'slang');
+        const allFiles = projectManager.getResolvedLibraryFiles()
+          .filter(f => f.isVhdl === !!node.isVhdl && fs.existsSync(f.absPath))
+          .map(f => f.absPath);
+        if (!allFiles.includes(path.resolve(node.file))) allFiles.push(path.resolve(node.file));
+        const rankFile = (p) => {
+          const b = path.basename(p).toLowerCase();
+          if (b.includes('pkg')) return 0;
+          if (b.includes('_if') || b.includes('interface')) return 1;
+          if (b.startsWith('tb_') || b.includes('_tb')) return 3;
+          return 2;
+        };
+        allFiles.sort((a, b) => rankFile(a) - rankFile(b) || a.localeCompare(b));
+        const args = node.isVhdl
+          ? ['-s', '--std=08', node.file]
+          : ['--timescale', '1ns/1ps', '--allow-use-before-declare', '--top', tbName, ...allFiles];
+        const res = await new Promise((resolve) => {
+          execFile(tool, args, { cwd: primaryRoot || path.dirname(node.file), timeout: 30000 }, (err, stdout, stderr) => {
+            const log = ((stdout || '') + '\n' + (stderr || '')).trim() || 'Clean compile (0 errors, 0 warnings).';
+            const errors = (log.match(/\berror:/gi) || []).length;
+            const warnings = (log.match(/\bwarning:/gi) || []).length;
+            resolve({ passed: !err && errors === 0, errors, warnings, log });
+          });
+        });
+        const durationMs = Date.now() - t0;
+        projectManager.recordTestbenchResult({ name: tbName, file: node.file, durationMs, ...res });
+        outputChannel.clear();
+        outputChannel.appendLine(`[RTL Studio] Testbench Check: ${tbName} (${res.passed ? 'PASS' : 'FAIL'} in ${durationMs}ms)`);
+        outputChannel.appendLine(res.log);
+        outputChannel.show(true);
+      } finally {
+        setStatusReady(hdlIndex);
+      }
+    }),
+    vscode.commands.registerCommand('rtlStudio.showTbOutput', (res) => {
+      if (!res) return;
+      outputChannel.clear();
+      outputChannel.appendLine(`[RTL Studio] ${res.name} — ${res.passed ? 'PASS' : 'FAIL'} (${res.durationMs}ms at ${res.timestamp})`);
+      outputChannel.appendLine(res.log || '');
+      outputChannel.show(true);
+    }),
+    vscode.commands.registerCommand('rtlStudio.exportSettings', async () => {
+      const defaultUri = primaryRoot ? vscode.Uri.file(path.join(primaryRoot, 'rtl-studio-settings.json')) : undefined;
+      const saveUri = await vscode.window.showSaveDialog({ defaultUri, filters: { 'JSON': ['json'] } });
+      if (!saveUri) return;
+      const cfg = vscode.workspace.getConfiguration('rtlSchematic');
+      const bundle = projectManager.exportBundle({
+        yosysPath: cfg.get('yosysPath'),
+        enableLinting: cfg.get('enableLinting'),
+        lintOnOpen: cfg.get('lintOnOpen'),
+        showCodeLenses: cfg.get('showCodeLenses'),
+        hideClkRstByDefault: cfg.get('hideClkRstByDefault')
+      });
+      fs.writeFileSync(saveUri.fsPath, JSON.stringify(bundle, null, 2) + '\n', 'utf8');
+      vscode.window.showInformationMessage(`Exported RTL Studio settings to ${saveUri.fsPath}`);
+    }),
+    vscode.commands.registerCommand('rtlStudio.loadSettings', async () => {
+      const picked = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, filters: { 'JSON': ['json'] }, openLabel: 'Load RTL Studio Settings' });
+      if (!picked || !picked[0]) return;
+      const data = JSON.parse(fs.readFileSync(picked[0].fsPath, 'utf8'));
+      projectManager.importBundle(data);
+      if (data.extensionSettings) {
+        const cfg = vscode.workspace.getConfiguration('rtlSchematic');
+        if (typeof cfg.update === 'function') {
+          for (const [k, v] of Object.entries(data.extensionSettings)) {
+            if (v !== undefined) await cfg.update(k, v, vscode.ConfigurationTarget.Workspace);
+          }
+        }
+      }
+      configProvider.refresh();
+      await runBackgroundIndex();
+      vscode.window.showInformationMessage('Loaded RTL Studio project & extension settings.');
+    })
+  ];
+
   context.subscriptions.push(
     statusBarItem,
+    outputChannel,
     openCmd,
     viewInDiagramCmd,
     refreshHierCmd,
     openHierSchematicCmd,
+    projectsView,
+    filesView,
     treeView,
+    watchersView,
+    tasksView,
+    testbenchesView,
+    tbOutputView,
+    configViewReg,
+    ...studioCmds,
     diagManager,
     onOpenSub,
     onChangeSub,

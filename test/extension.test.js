@@ -114,7 +114,8 @@ function createVscodeHarness() {
   const diagnostics = new Map();
   const webviewMessages = [];
   let webviewOnMessage = null;
-  let treeProvider = null;
+  const treeProviders = new Map();
+  const webviewViewProviders = new Map();
   let lastRevealed = null;
   const errors = [];
   const statusBarUpdates = [];
@@ -123,11 +124,12 @@ function createVscodeHarness() {
   const mockVscode = {
     ViewColumn: { One: 1, Beside: -2 },
     StatusBarAlignment: { Left: 1, Right: 2 },
+    ConfigurationTarget: { Global: 1, Workspace: 2 },
     SymbolKind: { Module: 1, Interface: 10, Package: 3, Class: 4, Function: 11, Method: 5, Struct: 22, Constant: 13, Field: 7, Object: 18, Variable: 12 },
     CompletionItemKind: { Snippet: 14, Module: 8, Interface: 7, Class: 6, Function: 2, Struct: 21, Constant: 20, Field: 4, Variable: 5 },
     DocumentHighlightKind: { Text: 0 },
     DiagnosticSeverity: { Error: 0, Warning: 1 },
-    TreeItemCollapsibleState: { None: 0, Collapsed: 1 },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
     TextEditorRevealType: { InCenter: 2 },
     ThemeColor: class { constructor(id) { this.id = id; } },
     ThemeIcon: class { constructor(id) { this.id = id; } },
@@ -197,7 +199,9 @@ function createVscodeHarness() {
     window: {
       activeTextEditor: null,
       createTextEditorDecorationType: () => ({ dispose() {} }),
-      createTreeView: (_id, opts) => { treeProvider = opts.treeDataProvider; return { dispose() {} }; },
+      createTreeView: (id, opts) => { treeProviders.set(id, opts.treeDataProvider); return { dispose() {} }; },
+      registerWebviewViewProvider: (id, prov) => { webviewViewProviders.set(id, prov); return { dispose() {} }; },
+      createOutputChannel: () => ({ appendLine: () => {}, clear: () => {}, show: () => {}, dispose: () => {} }),
       showTextDocument: async (doc) => ({
         document: doc,
         selection: null,
@@ -246,8 +250,10 @@ function createVscodeHarness() {
     diagnostics,
     webviewMessages,
     statusBarUpdates,
+    treeProviders,
+    webviewViewProviders,
     getStatusBarItem: () => statusBarItem,
-    getTreeProvider: () => treeProvider,
+    getTreeProvider: () => treeProviders.get('rtlSchematic.hierarchyView'),
     getWebviewOnMessage: () => webviewOnMessage,
     getLastRevealed: () => lastRevealed,
     errors
@@ -505,7 +511,10 @@ test('VSIX archive packages cleanly and contains all required files', () => {
     'extension/CHANGELOG.md',
     'extension/LICENSE',
     'extension/media/icon.png',
+    'extension/media/sidebar-icon.svg',
     'extension/src/extension.js',
+    'extension/src/projectManager.js',
+    'extension/src/sidebarViews.js',
     'extension/src/hdlIndex.js',
     'extension/src/hdlLanguageFeatures.js',
     'extension/src/hdlDiagnostics.js',
@@ -524,4 +533,47 @@ test('VSIX archive packages cleanly and contains all required files', () => {
   assert.ok(manifest.includes('<Icon>extension/media/icon.png</Icon>'), 'vsixmanifest must declare Icon');
   assert.ok(manifest.includes('Microsoft.VisualStudio.Services.Icons.Default'), 'vsixmanifest must declare Icons.Default asset');
   assert.ok(manifest.includes('Microsoft.VisualStudio.Services.Content.Details'), 'vsixmanifest must declare README Details asset');
+});
+
+// ===========================================================================
+// 7. RTL Studio Sidebar: Projects, Sources/Libraries, Testbenches & Setup Verify
+// ===========================================================================
+test('RTL Studio sidebar registers all views, discovers libraries & testbenches, and verifies toolchain', async () => {
+  for (const viewId of [
+    'rtlStudio.projectsView',
+    'rtlStudio.filesView',
+    'rtlSchematic.hierarchyView',
+    'rtlStudio.watchersView',
+    'rtlStudio.tasksView',
+    'rtlStudio.testbenchesView',
+    'rtlStudio.tbOutputView'
+  ]) {
+    assert.ok(harness.treeProviders.has(viewId), `Missing sidebar tree view: ${viewId}`);
+  }
+  assert.ok(harness.webviewViewProviders.has('rtlStudio.configurationView'), 'Missing configuration webview');
+  assert.ok(harness.commands.has('rtlStudio.openSidebar'), 'Missing right-title-bar sidebar command');
+
+  const projects = harness.treeProviders.get('rtlStudio.projectsView').getChildren();
+  assert.ok(projects.length >= 1 && projects[0].label === 'cme_mdp3_mbp_rtl');
+
+  const filesRoot = harness.treeProviders.get('rtlStudio.filesView').getChildren();
+  const rtlLib = filesRoot.find(n => n.nodeKind === 'library' && n.libraryName === 'rtl');
+  const tbLib = filesRoot.find(n => n.nodeKind === 'library' && n.libraryName === 'tb');
+  assert.ok(rtlLib && tbLib, 'Should auto-discover rtl and tb libraries');
+  const rtlFiles = harness.treeProviders.get('rtlStudio.filesView').getChildren(rtlLib);
+  assert.ok(rtlFiles.length >= 10, `Expected >=10 rtl files, got ${rtlFiles.length}`);
+
+  const tbs = harness.treeProviders.get('rtlStudio.testbenchesView').getChildren();
+  const tbNode = tbs.find(t => t.moduleType === 'tb_mdp3_mbp_top');
+  assert.ok(tbNode, 'Should discover tb_mdp3_mbp_top testbench');
+
+  // Run testbench check and verify output appears in Testbenches - Output
+  await harness.commands.get('rtlStudio.runTestbench')(tbNode);
+  const tbOutputs = harness.treeProviders.get('rtlStudio.tbOutputView').getChildren();
+  assert.ok(tbOutputs.some(o => o.label === 'tb_mdp3_mbp_top' && o.description.includes('PASS')), 'Testbench run should record PASS');
+
+  // Verify OSS CAD Suite toolchain check
+  const { verifyToolchainSetup } = require('../src/sidebarViews');
+  const checks = await verifyToolchainSetup('/Users/manojv/Documents/oss-cad-suite/bin/yosys');
+  assert.ok(checks.every(c => c.ok), `All toolchain checks should pass: ${JSON.stringify(checks)}`);
 });

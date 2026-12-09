@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 — RTL Studio Sidebar (Projects, Sources/Libraries, Testbenches & Configuration)
+- **Dedicated RTL Studio Activity Bar & Right-Title-Bar Menu:** Added an **RTL Studio** sidebar container (accessible from the Activity Bar or the settings icon in the editor's right title bar, and draggable to either left or right sidebar).
+- **Project Settings (RTL Source Folders & Libraries):** Manage projects, add/remove RTL source folders, organize files into named libraries (`rtl`, `tb`, `work`, custom), and import/export `filelist.f` with `.rtl-studio.json` persistence.
+- **Watchers, Tasks, Testbenches & Output:** Auto-discover testbenches, run `slang`/`ghdl` testbench compilation checks with live PASS/FAIL history in **Testbenches - Output**, and run one-click workspace tasks.
+- **Unified Extension Settings & Configuration Panel:** Control extension settings inline (`yosysPath`, `enableLinting`, `lintOnOpen`, `showCodeLenses`, `hideClkRstByDefault`) plus one-click **Verify Setup**, **Open Global Settings Menu**, **Export Settings**, **Load Settings**, and **Documentation**.
+
 ## 0.6.0 — Marketplace Ready, Instant Startup & Status Bar Progress
 - **Non-blocking startup:** Commands, right-click context menus, and language providers now register immediately (`0 ms` delay) while workspace indexing runs asynchronously in the background.
 - **Bottom Status Bar progress indicator:** Reports live indexing (`Indexing HDL...`), compilation/linting (`Compiling with slang/ghdl...`), schematic elaboration (`Elaborating <module>...`), and ready state (`Ready — N files · M symbols`).

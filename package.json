@@ -2,7 +2,7 @@
   "name": "rtl-schematic-viewer",
   "displayName": "RTL Studio (HDL IDE + Schematic Viewer)",
   "description": "VHDL-2019, Verilog-2005, and SystemVerilog-2023 syntax highlighting, code navigation, real-time slang/ghdl linting, design hierarchy, and interactive RTL/testbench schematic viewer.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "local-rtl",
   "engines": {
     "vscode": "^1.80.0"
@@ -24,7 +24,11 @@
     "workspaceContains:**/*.vhdl",
     "onView:rtlSchematic.hierarchyView",
     "onCommand:rtlSchematic.openDiagram",
-    "onCommand:rtlSchematic.viewInDiagram"
+    "onCommand:rtlSchematic.viewInDiagram",
+    "onView:rtlStudio.projectsView",
+    "onView:rtlStudio.filesView",
+    "onView:rtlStudio.configurationView",
+    "onCommand:rtlStudio.openSidebar"
   ],
   "main": "./src/extension.js",
   "contributes": {
@@ -90,10 +94,39 @@
       }
     ],
     "views": {
-      "explorer": [
+      "rtlStudio": [
+        {
+          "id": "rtlStudio.projectsView",
+          "name": "Projects"
+        },
+        {
+          "id": "rtlStudio.filesView",
+          "name": "Project Settings: Sources & Libraries"
+        },
         {
           "id": "rtlSchematic.hierarchyView",
-          "name": "HDL Design Hierarchy"
+          "name": "Hierarchy"
+        },
+        {
+          "id": "rtlStudio.watchersView",
+          "name": "Watchers"
+        },
+        {
+          "id": "rtlStudio.tasksView",
+          "name": "Tasks"
+        },
+        {
+          "id": "rtlStudio.testbenchesView",
+          "name": "Testbenches"
+        },
+        {
+          "id": "rtlStudio.tbOutputView",
+          "name": "Testbenches - Output"
+        },
+        {
+          "id": "rtlStudio.configurationView",
+          "name": "Extension Settings & Configuration",
+          "type": "webview"
         }
       ]
     },
@@ -116,6 +149,91 @@
         "command": "rtlSchematic.openHierarchyItemSchematic",
         "title": "Open Schematic",
         "icon": "$(circuit-board)"
+      },
+      {
+        "command": "rtlStudio.openSidebar",
+        "title": "RTL Studio: Project & Extension Settings",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "rtlStudio.addProject",
+        "title": "New RTL Project",
+        "icon": "$(add)"
+      },
+      {
+        "command": "rtlStudio.removeProject",
+        "title": "Remove Project",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "rtlStudio.addSourceFolder",
+        "title": "Add RTL Source Folder",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "rtlStudio.removeSourceFolder",
+        "title": "Remove Source Folder",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "rtlStudio.addLibrary",
+        "title": "Add HDL Library",
+        "icon": "$(library)"
+      },
+      {
+        "command": "rtlStudio.removeLibrary",
+        "title": "Remove Library",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "rtlStudio.addFilesToLibrary",
+        "title": "Add Files to Library",
+        "icon": "$(add)"
+      },
+      {
+        "command": "rtlStudio.removeFileFromLibrary",
+        "title": "Remove File from Library",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "rtlStudio.addWatcher",
+        "title": "Add Watcher",
+        "icon": "$(add)"
+      },
+      {
+        "command": "rtlStudio.removeWatcher",
+        "title": "Remove Watcher",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "rtlStudio.importFilelist",
+        "title": "Import filelist.f",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "rtlStudio.exportFilelist",
+        "title": "Export filelist.f",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "rtlStudio.lintProject",
+        "title": "Lint Active Project",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "rtlStudio.runTestbench",
+        "title": "Compile / Run Testbench Check",
+        "icon": "$(play)"
+      },
+      {
+        "command": "rtlStudio.exportSettings",
+        "title": "Export RTL Studio Settings",
+        "icon": "$(export)"
+      },
+      {
+        "command": "rtlStudio.loadSettings",
+        "title": "Load RTL Studio Settings",
+        "icon": "$(folder-opened)"
       }
     ],
     "menus": {
@@ -130,21 +248,101 @@
         {
           "command": "rtlSchematic.openDiagram",
           "when": "resourceExtname == .sv || resourceExtname == .v || editorLangId == systemverilog || editorLangId == verilog",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "rtlStudio.openSidebar",
+          "when": "resourceExtname == .sv || resourceExtname == .v || resourceExtname == .svh || resourceExtname == .vhd || resourceExtname == .vhdl || editorLangId == systemverilog || editorLangId == verilog || editorLangId == vhdl",
+          "group": "navigation@2"
         }
       ],
       "view/title": [
         {
+          "command": "rtlStudio.addProject",
+          "when": "view == rtlStudio.projectsView",
+          "group": "navigation"
+        },
+        {
+          "command": "rtlStudio.addSourceFolder",
+          "when": "view == rtlStudio.filesView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "rtlStudio.addLibrary",
+          "when": "view == rtlStudio.filesView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "rtlStudio.importFilelist",
+          "when": "view == rtlStudio.filesView",
+          "group": "navigation@3"
+        },
+        {
           "command": "rtlSchematic.refreshHierarchy",
           "when": "view == rtlSchematic.hierarchyView",
+          "group": "navigation"
+        },
+        {
+          "command": "rtlStudio.addWatcher",
+          "when": "view == rtlStudio.watchersView",
           "group": "navigation"
         }
       ],
       "view/item/context": [
         {
+          "command": "rtlStudio.removeProject",
+          "when": "view == rtlStudio.projectsView",
+          "group": "inline"
+        },
+        {
+          "command": "rtlStudio.addSourceFolder",
+          "when": "view == rtlStudio.filesView && viewItem == sourceFoldersRoot",
+          "group": "inline"
+        },
+        {
+          "command": "rtlStudio.removeSourceFolder",
+          "when": "view == rtlStudio.filesView && viewItem == rtlSourceFolder",
+          "group": "inline"
+        },
+        {
+          "command": "rtlStudio.addFilesToLibrary",
+          "when": "view == rtlStudio.filesView && viewItem == hdlLibrary",
+          "group": "inline@1"
+        },
+        {
+          "command": "rtlStudio.removeLibrary",
+          "when": "view == rtlStudio.filesView && viewItem == hdlLibrary",
+          "group": "inline@2"
+        },
+        {
+          "command": "rtlSchematic.openDiagram",
+          "when": "view == rtlStudio.filesView && viewItem == svFile",
+          "group": "inline@1"
+        },
+        {
+          "command": "rtlStudio.removeFileFromLibrary",
+          "when": "view == rtlStudio.filesView && (viewItem == svFile || viewItem == vhdlFile)",
+          "group": "inline@2"
+        },
+        {
           "command": "rtlSchematic.openHierarchyItemSchematic",
           "when": "view == rtlSchematic.hierarchyView && viewItem == svUnit",
           "group": "inline"
+        },
+        {
+          "command": "rtlStudio.removeWatcher",
+          "when": "view == rtlStudio.watchersView && viewItem == hdlWatcher",
+          "group": "inline"
+        },
+        {
+          "command": "rtlStudio.runTestbench",
+          "when": "view == rtlStudio.testbenchesView && viewItem == hdlTestbench",
+          "group": "inline@1"
+        },
+        {
+          "command": "rtlSchematic.openHierarchyItemSchematic",
+          "when": "view == rtlStudio.testbenchesView && viewItem == hdlTestbench",
+          "group": "inline@2"
         }
       ]
     },
@@ -177,6 +375,15 @@
           "description": "Hide clock and reset nets by default when opening an RTL schematic."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "rtlStudio",
+          "title": "RTL Studio",
+          "icon": "media/sidebar-icon.svg"
+        }
+      ]
     }
   },
   "icon": "media/icon.png",

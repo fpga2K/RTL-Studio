@@ -7,9 +7,9 @@
 ## Key Features
 
 ### Interactive RTL & Testbench Schematic Viewer
-- **Landscape Left-to-Right Flow:** Powered by Graphviz `dot` (`rankdir=LR`), placing inputs on the left, outputs on the right, and dataflow cleanly across stages.
+- **RTL Schematics:** Powered by Graphviz `dot`. Dataflow orientation -- placing inputs on the left, outputs on the right, and signals cleanly across stages.
 - **IEEE Electrical Gate Symbols:** Renders native electrical symbols for `AND`, `OR`, `XOR`/`XNOR`, `NOT`, `BUF`, `MUX`, `DFF`, and ALU/comparator operators alongside structured submodule cards.
-- **Non-Synthesizable Testbench Support:** Automatically falls back to `slang --ast-json` for behavioral testbenches (supporting `$fscanf`, delays, `initial` blocks, tasks, and SystemVerilog interfaces), visualizing clock generators, stimulus drivers, monitors, interface buses, and DUT connections.
+- **Testbench View Support:** Automatically falls back to non-synthesis mode for behavioral testbenches (supporting `$fscanf`, delays, `initial` blocks, tasks, and SystemVerilog interfaces), visualizing clock generators, stimulus drivers, monitors, interface buses, and DUT connections.
 - **Bidirectional Source Cross-Probing:**
   - Click any block, gate, port, or net in the schematic to focus and highlight its exact source code.
   - Right-click any symbol or line in the editor (**View in RTL Block Diagram**) to jump to and pulse-highlight the corresponding block or net.
@@ -23,7 +23,7 @@
   - VHDL (up to IEEE 1076-2019): case-insensitive highlighting including VHDL-2008 block comments and VHDL-2019 Mode Views (`view`, `private`, `interface`).
 - **Project-Wide Navigation:** Go to Definition (`F12` / `Cmd+Click`), Go to Declaration, Go to Implementation (`Cmd+F12` for VHDL `entity` ↔ `architecture` and SV instances), Find All References (`Shift+F12`), Document Outline (`Cmd+Shift+O`), and Workspace Symbol Search (`Cmd+T`).
 - **Intelligent Code Assist:** Hover documentation, Semantic Occurrence Highlighting, Rename Refactoring (`F2`), Context-Aware Autocomplete with **auto-instantiation port-map snippets**, HDL templates, Signature Help, Code Lenses (`Open Schematic` + `N references`), structural folding, and smart indentation formatting.
-- **HDL Design Hierarchy Sidebar:** Browse your project's module/entity instantiation tree in the Explorer sidebar and launch schematics directly from any node.
+- **RTL Studio Project & Settings Sidebar:** Dedicated Activity Bar panel (also reachable from the **editor right title bar** and draggable to the right sidebar) uniting **Projects**, **RTL Source Folders & Libraries** (add/remove folders, define libraries, import/export `filelist.f`), **Hierarchy**, **Watchers**, **Tasks**, **Testbenches & Output**, and **Extension Settings & Configuration** (**Verify Setup**, **Open Global Settings Menu**, **Export/Load Settings**, and **Documentation**).
 - **Real-Time Project Linting & Status Bar Progress:** Runs `slang` (SystemVerilog/Verilog) and `ghdl` (VHDL) asynchronously in the background, reporting live indexing, compilation, and elaboration progress in the bottom status bar.
 
 ---
