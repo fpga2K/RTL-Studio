@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.6.0 — Marketplace Ready, Instant Startup & Status Bar Progress
+- **Non-blocking startup:** Commands, right-click context menus, and language providers now register immediately (`0 ms` delay) while workspace indexing runs asynchronously in the background.
+- **Bottom Status Bar progress indicator:** Reports live indexing (`Indexing HDL...`), compilation/linting (`Compiling with slang/ghdl...`), schematic elaboration (`Elaborating <module>...`), and ready state (`Ready — N files · M symbols`).
+- **Marketplace packaging:** Added extension logo (`media/icon.png`), Marketplace landing page (`README.md`) with a complete **Requirements** section, `CHANGELOG.md`, `LICENSE`, gallery banner, and expanded settings menu (`lintOnOpen`, `showCodeLenses`, `hideClkRstByDefault`).
+- **Bug fixes:** Fixed `DocumentSymbol` range containment invariant, fixed VHDL `language-configuration` regex flags for V8, added `obj_dir*` build-folder exclusions, and added automated `node:test` end-to-end test suite (`test/extension.test.js`).
+
+## 0.5.1 — Parameter & Enum Navigation Fixes
+- Added file-glob selectors and `workspaceContains` activation events for compatibility alongside other HDL extensions.
+- Added on-demand `filelist.f` parent-root indexing and `typedef enum` constant indexing.
+- Upgraded Go to Definition / Declaration to return `LocationLink`.
+
+## 0.5.0 — Full HDL IDE Suite
+- Added full TextMate grammars and language configurations for SystemVerilog-2023, Verilog-2005, and VHDL-2019.
+- Added Go to Definition, Go to Implementation, Find All References, Hover, Document Outline, Workspace Symbols, Occurrence Highlighting, Rename Refactoring, Autocomplete with auto-instantiation snippets, Signature Help, Code Lenses, Folding, Formatting, real-time `slang`/`ghdl` linting, and the HDL Design Hierarchy sidebar.
+
+## 0.4.0 — Non-Synthesizable Testbench Schematics
+- Added automatic `slang --ast-json` fallback for behavioral testbenches showing clock generators, stimulus drivers, helper tasks, monitors, SystemVerilog interfaces, and DUT connections.
+
+## 0.3.0 — Mouse Back/Forward Hierarchy Navigation
+- Added Mouse Back/Forward (`button 3`/`4`), keyboard (`Alt+←`/`Alt+→`, `Cmd+[`/`Cmd+]`), and toolbar history navigation with per-module caching.
+
+## 0.2.0 — Landscape Flow & IEEE Electrical Gate Symbols
+- Added Graphviz `dot` (`rankdir=LR`) landscape layout, IEEE electrical symbols (`AND`, `OR`, `XOR`/`XNOR`, `NOT`, `BUF`, `MUX`, `DFF`, ALU/comparators), Yosys-style port flags, and **Hide clk/rst** toggle.
+
+## 0.1.0 — Initial Release
+- Initial Yosys `read_slang` interactive RTL schematic viewer with bidirectional source-code cross-probing.

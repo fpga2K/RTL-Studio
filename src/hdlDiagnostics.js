@@ -1,0 +1,164 @@
+'use strict';
+
+const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const vscode = require('vscode');
+const { collectProjectFiles } = require('./yosysRunner');
+const { isVhdlFile, isHdlFile } = require('./hdlIndex');
+
+/**
+ * Real-time HDL diagnostics provider powered by OSS CAD Suite:
+ *  - `slang` for SystemVerilog / Verilog (project-wide via filelist.f)
+ *  - `ghdl -s --std=08` for VHDL (IEEE 1076-2008/2019)
+ */
+class HdlDiagnosticsManager {
+  constructor(getYosysPath, statusCallbacks = {}) {
+    this.getYosysPath = getYosysPath;
+    this.onStart = statusCallbacks.onStart || (() => {});
+    this.onEnd = statusCallbacks.onEnd || (() => {});
+    this.collection = vscode.languages.createDiagnosticCollection('rtlStudioHdl');
+    this.timers = new Map();
+  }
+
+  dispose() {
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
+    this.collection.dispose();
+  }
+
+  scheduleLint(doc, delayMs = 350, { isOpenEvent = false } = {}) {
+    if (!doc || doc.uri.scheme !== 'file') return;
+    const cfg = vscode.workspace.getConfiguration('rtlSchematic');
+    if (!cfg.get('enableLinting', true)) return;
+    if (isOpenEvent && !cfg.get('lintOnOpen', true)) return;
+
+    const filePath = doc.uri.fsPath;
+    if (!isHdlFile(filePath)) return;
+
+    const prev = this.timers.get(filePath);
+    if (prev) clearTimeout(prev);
+    const t = setTimeout(() => {
+      this.timers.delete(filePath);
+      this.lintFile(filePath);
+    }, delayMs);
+    this.timers.set(filePath, t);
+  }
+
+  lintFile(filePath) {
+    const cfg = vscode.workspace.getConfiguration('rtlSchematic');
+    if (!cfg.get('enableLinting', true)) {
+      this.collection.clear();
+      return;
+    }
+
+    if (isVhdlFile(filePath)) {
+      this._lintVhdl(filePath);
+    } else {
+      this._lintSv(filePath);
+    }
+  }
+
+  _lintSv(filePath) {
+    const binDir = path.dirname(this.getYosysPath());
+    const slangPath = path.join(binDir, 'slang');
+    if (!fs.existsSync(slangPath)) return;
+
+    const { files, projectRoot } = collectProjectFiles(filePath);
+    const args = [
+      '--timescale', '1ns/1ps',
+      '--no-color',
+      '--error-limit', '50',
+      ...files
+    ];
+
+    this.onStart(`Compiling ${path.basename(filePath)} with slang…`);
+
+    execFile(
+      slangPath,
+      args,
+      { cwd: projectRoot, maxBuffer: 16 * 1024 * 1024 },
+      (_err, stdout, stderr) => {
+        try {
+          const output = `${stderr || ''}\n${stdout || ''}`;
+          const perFile = new Map();
+          for (const f of files) perFile.set(path.resolve(f), []);
+
+          const lines = output.split(/\r?\n/);
+          for (const line of lines) {
+            const m = line.match(/^(.+?):(\d+):(\d+):\s*(error|warning|note):\s*(.+)$/i);
+            if (!m) continue;
+            const rawFile = m[1].trim();
+            const absFile = path.isAbsolute(rawFile) ? rawFile : path.resolve(projectRoot, rawFile);
+            const lineIdx = Math.max(0, parseInt(m[2], 10) - 1);
+            const colIdx = Math.max(0, parseInt(m[3], 10) - 1);
+            const sevStr = m[4].toLowerCase();
+            const message = m[5].trim();
+
+            if (sevStr === 'note') continue;
+            const severity = sevStr === 'error'
+              ? vscode.DiagnosticSeverity.Error
+              : vscode.DiagnosticSeverity.Warning;
+
+            const range = new vscode.Range(lineIdx, colIdx, lineIdx, colIdx + 12);
+            const diag = new vscode.Diagnostic(range, message, severity);
+            diag.source = 'RTL Studio (slang)';
+            if (!perFile.has(absFile)) perFile.set(absFile, []);
+            perFile.get(absFile).push(diag);
+          }
+
+          for (const [f, diags] of perFile.entries()) {
+            this.collection.set(vscode.Uri.file(f), diags);
+          }
+        } finally {
+          this.onEnd();
+        }
+      }
+    );
+  }
+
+  _lintVhdl(filePath) {
+    const binDir = path.dirname(this.getYosysPath());
+    const ghdlPath = path.join(binDir, 'ghdl');
+    if (!fs.existsSync(ghdlPath)) return;
+
+    const absFile = path.resolve(filePath);
+    const dir = path.dirname(absFile);
+
+    this.onStart(`Compiling ${path.basename(filePath)} with ghdl…`);
+
+    execFile(
+      ghdlPath,
+      ['-s', '--std=08', absFile],
+      { cwd: dir, maxBuffer: 8 * 1024 * 1024 },
+      (_err, stdout, stderr) => {
+        try {
+          const output = `${stderr || ''}\n${stdout || ''}`;
+          const diags = [];
+          const lines = output.split(/\r?\n/);
+          for (const line of lines) {
+            const m = line.match(/^(.+?):(\d+):(\d+):\s*(error|warning)?\s*:?\s*(.+)$/i);
+            if (!m) continue;
+            const lineIdx = Math.max(0, parseInt(m[2], 10) - 1);
+            const colIdx = Math.max(0, parseInt(m[3], 10) - 1);
+            const sevStr = (m[4] || 'error').toLowerCase();
+            const message = m[5].trim();
+            const severity = sevStr === 'warning'
+              ? vscode.DiagnosticSeverity.Warning
+              : vscode.DiagnosticSeverity.Error;
+
+            const range = new vscode.Range(lineIdx, colIdx, lineIdx, colIdx + 12);
+            const diag = new vscode.Diagnostic(range, message, severity);
+            diag.source = 'RTL Studio (ghdl)';
+            diags.push(diag);
+          }
+          this.collection.set(vscode.Uri.file(absFile), diags);
+        } finally {
+          this.onEnd();
+        }
+      }
+    );
+  }
+}
+
+module.exports = { HdlDiagnosticsManager };

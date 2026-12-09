@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="70%">
+      <stop offset="0%" stop-color="#14233b"/>
+      <stop offset="100%" stop-color="#0b1322"/>
+    </radialGradient>
+    <linearGradient id="chipBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b304f"/>
+      <stop offset="100%" stop-color="#0f1c31"/>
+    </linearGradient>
+    <filter id="glowCyan" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="glowAmber" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="2.4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Rounded dark navy app icon background -->
+  <rect x="0" y="0" width="256" height="256" rx="44" fill="url(#bg)"/>
+
+  <!-- Subtle PCB trace lines radiating from chip -->
+  <g stroke="#2a6f8f" stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M84,60 L84,34 L72,22"/> <circle cx="72" cy="22" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M112,60 L112,26"/> <circle cx="112" cy="26" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M144,60 L144,26"/> <circle cx="144" cy="26" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M172,60 L172,34 L184,22"/> <circle cx="184" cy="22" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+
+    <path d="M84,196 L84,222 L72,234"/> <circle cx="72" cy="234" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M112,196 L112,230"/> <circle cx="112" cy="230" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M144,196 L144,230"/> <circle cx="144" cy="230" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M172,196 L172,222 L184,234"/> <circle cx="184" cy="234" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+
+    <path d="M60,88 L34,88 L22,76"/> <circle cx="22" cy="76" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M60,128 L24,128"/> <circle cx="24" cy="128" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M60,168 L34,168 L22,180"/> <circle cx="22" cy="180" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+
+    <path d="M196,88 L222,88 L234,76"/> <circle cx="234" cy="76" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M196,128 L232,128"/> <circle cx="232" cy="128" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+    <path d="M196,168 L222,168 L234,180"/> <circle cx="234" cy="180" r="4" fill="#0b1322" stroke="#38bdf8" stroke-width="2.5"/>
+  </g>
+
+  <!-- Amber & cyan IC pins -->
+  <g filter="url(#glowAmber)">
+    <rect x="80" y="48" width="8" height="14" rx="2" fill="#f59e0b"/>
+    <rect x="108" y="48" width="8" height="14" rx="2" fill="#22d3ee"/>
+    <rect x="140" y="48" width="8" height="14" rx="2" fill="#22d3ee"/>
+    <rect x="168" y="48" width="8" height="14" rx="2" fill="#f59e0b"/>
+
+    <rect x="80" y="194" width="8" height="14" rx="2" fill="#f59e0b"/>
+    <rect x="108" y="194" width="8" height="14" rx="2" fill="#22d3ee"/>
+    <rect x="140" y="194" width="8" height="14" rx="2" fill="#22d3ee"/>
+    <rect x="168" y="194" width="8" height="14" rx="2" fill="#f59e0b"/>
+
+    <rect x="48" y="84" width="14" height="8" rx="2" fill="#f59e0b"/>
+    <rect x="48" y="124" width="14" height="8" rx="2" fill="#22d3ee"/>
+    <rect x="48" y="164" width="14" height="8" rx="2" fill="#f59e0b"/>
+
+    <rect x="194" y="84" width="14" height="8" rx="2" fill="#f59e0b"/>
+    <rect x="194" y="124" width="14" height="8" rx="2" fill="#22d3ee"/>
+    <rect x="194" y="164" width="14" height="8" rx="2" fill="#f59e0b"/>
+  </g>
+
+  <!-- FPGA Silicon Die Frame -->
+  <rect x="60" y="60" width="136" height="136" rx="18" fill="url(#chipBody)" stroke="#38bdf8" stroke-width="3.5"/>
+  <rect x="68" y="68" width="120" height="120" rx="12" fill="none" stroke="#1e4976" stroke-width="1.5"/>
+
+  <!-- Internal Amber Schematic Wires & Nodes -->
+  <g stroke="#fbbf24" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round" filter="url(#glowAmber)">
+    <path d="M74,94 L94,94"/>
+    <path d="M94,110 L82,110 L82,150 L96,150"/>
+    <path d="M74,166 L96,166"/>
+    <path d="M128,102 L140,102 L140,122 L150,122"/>
+    <path d="M130,158 L140,158 L140,138 L150,138"/>
+    <path d="M180,130 L188,130"/>
+    <circle cx="74" cy="94" r="3.5" fill="#fbbf24"/>
+    <circle cx="82" cy="110" r="3.5" fill="#fbbf24"/>
+    <circle cx="74" cy="166" r="3.5" fill="#fbbf24"/>
+    <circle cx="186" cy="130" r="3.5" fill="#fbbf24"/>
+  </g>
+
+  <!-- Glowing Cyan IEEE Logic Gates (AND, XOR, OR) -->
+  <g fill="#0e223d" stroke="#22d3ee" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" filter="url(#glowCyan)">
+    <!-- AND Gate (top-left) -->
+    <path d="M94,86 L112,86 A16,16 0 0,1 112,118 L94,118 Z"/>
+    <!-- XOR Gate (bottom-left) -->
+    <path d="M90,142 Q98,158 90,174" fill="none"/>
+    <path d="M96,142 Q104,158 96,174 Q118,174 130,158 Q118,142 96,142 Z"/>
+    <!-- OR Gate (right) -->
+    <path d="M148,114 Q156,130 148,146 Q170,146 182,130 Q170,114 148,114 Z"/>
+  </g>
+</svg>

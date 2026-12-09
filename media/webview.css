@@ -1,0 +1,474 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--vscode-editor-background, #1e1e1e);
+  color: var(--vscode-editor-foreground, #d4d4d4);
+  font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: 12px;
+}
+
+#toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border-bottom: 1px solid var(--vscode-panel-border, #3c3c3c);
+  flex-shrink: 0;
+}
+
+#breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.crumb {
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--vscode-textLink-foreground, #4fc1ff);
+}
+
+.crumb:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(255,255,255,0.08));
+}
+
+.crumb.active {
+  color: var(--vscode-editor-foreground, #e0e0e0);
+  cursor: default;
+}
+
+.crumb-sep {
+  opacity: 0.5;
+}
+
+#controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#searchBox {
+  width: 180px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-input-border, #454545);
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  font-size: 12px;
+  outline: none;
+}
+
+#searchBox:focus {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+button {
+  padding: 3px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-button-border, transparent);
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-button-secondaryForeground, #ffffff);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+button:hover {
+  background: var(--vscode-button-secondaryHoverBackground, #45494e);
+}
+
+button.active-toggle {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+}
+
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+#navLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#navButtons {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.nav-btn {
+  padding: 2px 7px;
+  font-weight: 700;
+}
+
+#canvasWrap {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  cursor: grab;
+  background-image: radial-gradient(rgba(128,128,128,0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+#canvasWrap.dragging {
+  cursor: grabbing;
+}
+
+#schematicSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+}
+
+#loadingOverlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: rgba(20, 20, 24, 0.86);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  z-index: 20;
+}
+
+#errorBox {
+  max-width: 640px;
+  padding: 16px 20px;
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-inputValidation-errorBorder, #f14c4c);
+  color: var(--vscode-editor-foreground, #e0e0e0);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#errorTitle {
+  font-weight: 700;
+  color: #f48771;
+  font-size: 14px;
+}
+
+#errorDetail {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  max-height: 220px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 8px 10px;
+  border-radius: 4px;
+}
+
+#errorActions {
+  display: flex;
+  gap: 8px;
+}
+
+.primary-btn {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+  font-weight: 600;
+}
+
+.primary-btn:hover {
+  background: var(--vscode-button-hoverBackground, #1177bb);
+}
+
+.hidden {
+  display: none !important;
+}
+
+#inspector {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  background: var(--vscode-statusBar-background, #007acc);
+  color: var(--vscode-statusBar-foreground, #ffffff);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+#inspectorText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Submodule block cards */
+.block-group {
+  cursor: pointer;
+}
+
+.block-body {
+  fill: #232a35;
+  stroke: #569cd6;
+  stroke-width: 1.8;
+  rx: 5;
+  ry: 5;
+}
+
+.block-header {
+  fill: #1b3a5c;
+  rx: 5;
+  ry: 5;
+}
+
+.block-title {
+  fill: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.block-subtitle {
+  fill: #9cdcfe;
+  font-size: 9.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* SystemVerilog Interface bus blocks (Testbench view) */
+.block-group.iface-block .block-body {
+  fill: #1b2d2b;
+  stroke: #4ec9b0;
+  stroke-dasharray: 5 3;
+}
+
+.block-group.iface-block .block-header {
+  fill: #174942;
+}
+
+.block-group.iface-block .block-subtitle {
+  fill: #8de6d4;
+}
+
+/* Testbench behavioral blocks (stimulus, clock gen, tasks, monitors) */
+.block-group.tb-block .block-body {
+  fill: #2d241d;
+  stroke: #d7ba7d;
+}
+
+.block-group.tb-block .block-header {
+  fill: #523b1e;
+}
+
+.block-group.tb-block .block-subtitle {
+  fill: #f0d8a8;
+}
+
+.pin-label {
+  fill: #d4d4d4;
+  font-size: 9.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.pin-dot {
+  fill: #4fc1ff;
+  stroke: #1e1e1e;
+  stroke-width: 1;
+}
+
+.pin-dot.out {
+  fill: #ce9178;
+}
+
+/* IEEE Electrical Gate Symbols */
+.gate-shape {
+  fill: #2d2538;
+  stroke: #c586c0;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.gate-shape.mux-shape {
+  fill: #2c2a1f;
+  stroke: #dcdcaa;
+}
+
+.gate-shape.dff-shape {
+  fill: #1e2f38;
+  stroke: #4ec9b0;
+}
+
+.gate-shape.alu-shape {
+  fill: #242e3b;
+  stroke: #75beff;
+}
+
+.gate-arc {
+  fill: none;
+  stroke: #c586c0;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.gate-bubble {
+  fill: #1e1e1e;
+  stroke: #c586c0;
+  stroke-width: 1.8;
+}
+
+.gate-op-text {
+  fill: #f0f0f0;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.gate-mini-label {
+  fill: #cfcfcf;
+  font-size: 8.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.gate-clk-tri {
+  fill: none;
+  stroke: #4ec9b0;
+  stroke-width: 1.4;
+}
+
+/* Yosys-style Port Flags */
+.port-group {
+  cursor: pointer;
+}
+
+.port-flag {
+  fill: #1a382b;
+  stroke: #4ec9b0;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.port-group.output .port-flag {
+  fill: #3d241c;
+  stroke: #f48771;
+}
+
+.port-text {
+  fill: #ececec;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Nets */
+.net-group {
+  cursor: pointer;
+}
+
+.net-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+}
+
+.net-wire {
+  fill: none;
+  stroke: #7a869a;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: stroke 0.1s ease;
+}
+
+.net-wire.bus {
+  stroke: #8ea4c8;
+  stroke-width: 2.3;
+}
+
+.net-wire.clkrst {
+  stroke: #566378;
+  stroke-dasharray: 4 3;
+}
+
+.net-group:hover .net-wire {
+  stroke: #ffd166;
+  stroke-width: 3;
+}
+
+.net-badge-bg {
+  fill: #1e2430;
+  stroke: #4b5563;
+  stroke-width: 0.8;
+  rx: 3;
+}
+
+.net-badge-text {
+  fill: #cbd5e1;
+  font-size: 8.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Selection & dimming */
+.dimmed {
+  opacity: 0.18;
+}
+
+.block-group.selected .block-body,
+.block-group.selected .gate-shape,
+.block-group.selected .gate-arc,
+.block-group.selected .gate-bubble {
+  stroke: #ffd166;
+  stroke-width: 3;
+  filter: drop-shadow(0 0 8px rgba(255, 209, 102, 0.8));
+}
+
+.port-group.selected .port-flag {
+  stroke: #ffd166;
+  stroke-width: 2.8;
+  filter: drop-shadow(0 0 8px rgba(255, 209, 102, 0.8));
+}
+
+.net-group.selected .net-wire {
+  stroke: #ffd166 !important;
+  stroke-width: 3.4 !important;
+  stroke-dasharray: none !important;
+  filter: drop-shadow(0 0 6px rgba(255, 209, 102, 0.85));
+}
+
+.net-group.connected .net-wire {
+  stroke: #4fc1ff;
+  stroke-width: 2.4;
+}
+
+@keyframes pulseRing {
+  0%   { stroke-width: 6; opacity: 1; }
+  100% { stroke-width: 2.8; opacity: 1; }
+}
+
+.pulse .block-body,
+.pulse .gate-shape,
+.pulse .port-flag,
+.pulse .net-wire {
+  animation: pulseRing 0.6s ease-out 2;
+}

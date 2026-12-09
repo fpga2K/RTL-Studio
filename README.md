@@ -1,0 +1,70 @@
+# RTL Studio — HDL IDE & Interactive Schematic Viewer
+
+**RTL Studio** brings hardware engineering intelligence and interactive RTL/testbench schematic visualization directly into Visual Studio Code for **SystemVerilog (IEEE 1800-2023)**, **Verilog (IEEE 1364-2005)**, and **VHDL (IEEE 1076-2019)**.
+
+---
+
+## Key Features
+
+### Interactive RTL & Testbench Schematic Viewer
+- **Landscape Left-to-Right Flow:** Powered by Graphviz `dot` (`rankdir=LR`), placing inputs on the left, outputs on the right, and dataflow cleanly across stages.
+- **IEEE Electrical Gate Symbols:** Renders native electrical symbols for `AND`, `OR`, `XOR`/`XNOR`, `NOT`, `BUF`, `MUX`, `DFF`, and ALU/comparator operators alongside structured submodule cards.
+- **Non-Synthesizable Testbench Support:** Automatically falls back to `slang --ast-json` for behavioral testbenches (supporting `$fscanf`, delays, `initial` blocks, tasks, and SystemVerilog interfaces), visualizing clock generators, stimulus drivers, monitors, interface buses, and DUT connections.
+- **Bidirectional Source Cross-Probing:**
+  - Click any block, gate, port, or net in the schematic to focus and highlight its exact source code.
+  - Right-click any symbol or line in the editor (**View in RTL Block Diagram**) to jump to and pulse-highlight the corresponding block or net.
+- **Hierarchy Drill-Down & Mouse Navigation:** Double-click any submodule or DUT to dive into its schematic; use **Mouse Back / Forward** buttons (or `Alt+←` / `Alt+→`, `Cmd+[` / `Cmd+]`, or toolbar arrows) to traverse hierarchy instantaneously.
+- **Clock/Reset Filter & SVG Export:** One-click **Hide clk/rst** toggle and clean vector **Export SVG**.
+
+### Full-Featured HDL Editing & Code Navigation
+- **Full Syntax Highlighting (Latest IEEE Standards):**
+  - SystemVerilog (up to IEEE 1800-2023): `always_ff/comb/latch`, `interface`/`modport`, `class`/`extends`/`implements`, `typedef`/`struct`/`enum`/`union`, SVA assertions, `covergroup`, UVM macros, and preprocessor directives.
+  - Verilog (IEEE 1364-1995/2001/2005).
+  - VHDL (up to IEEE 1076-2019): case-insensitive highlighting including VHDL-2008 block comments and VHDL-2019 Mode Views (`view`, `private`, `interface`).
+- **Project-Wide Navigation:** Go to Definition (`F12` / `Cmd+Click`), Go to Declaration, Go to Implementation (`Cmd+F12` for VHDL `entity` ↔ `architecture` and SV instances), Find All References (`Shift+F12`), Document Outline (`Cmd+Shift+O`), and Workspace Symbol Search (`Cmd+T`).
+- **Intelligent Code Assist:** Hover documentation, Semantic Occurrence Highlighting, Rename Refactoring (`F2`), Context-Aware Autocomplete with **auto-instantiation port-map snippets**, HDL templates, Signature Help, Code Lenses (`Open Schematic` + `N references`), structural folding, and smart indentation formatting.
+- **HDL Design Hierarchy Sidebar:** Browse your project's module/entity instantiation tree in the Explorer sidebar and launch schematics directly from any node.
+- **Real-Time Project Linting & Status Bar Progress:** Runs `slang` (SystemVerilog/Verilog) and `ghdl` (VHDL) asynchronously in the background, reporting live indexing, compilation, and elaboration progress in the bottom status bar.
+
+---
+
+## Requirements
+
+RTL Studio relies on open-source HDL tools from the **YosysHQ OSS CAD Suite** for synthesis elaboration, testbench AST analysis, schematic layout, and real-time compiler diagnostics:
+
+| Dependency | Version Tested | Purpose |
+| :--- | :--- | :--- |
+| **Visual Studio Code** | `>= 1.80.0` | Extension host |
+| **OSS CAD Suite** | `2026-12-08` (`darwin-arm64`) | Bundled toolchain below |
+| — `yosys` (with built-in `read_slang`) | `0.71+218` | Synthesizable SystemVerilog/Verilog RTL elaboration |
+| — `slang` | `12.1.0` | Non-synthesizable testbench AST schematics & project-wide SV/Verilog linting |
+| — `dot` (Graphviz) | Bundled in OSS CAD Suite | Landscape (`rankdir=LR`) schematic graph layout |
+| — `ghdl` | `7.0.0-dev` | Real-time VHDL (`--std=08`) syntax and semantic linting |
+
+### Installing OSS CAD Suite (macOS / Linux / Windows)
+1. Download the latest release for your platform from [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases).
+2. Extract it (for example, to `/Users/<you>/Documents/oss-cad-suite` or `/opt/oss-cad-suite`).
+3. Set **`rtlSchematic.yosysPath`** in VS Code Settings to `<oss-cad-suite>/bin/yosys`. RTL Studio automatically resolves `slang`, `dot`, and `ghdl` from the same `bin/` directory.
+
+---
+
+## Extension Settings
+
+Configure RTL Studio via **Settings (`Cmd+,`) → Extensions → RTL Studio & Schematic Viewer**:
+
+| Setting | Default | Description |
+| :--- | :--- | :--- |
+| `rtlSchematic.yosysPath` | `/Users/manojv/Documents/oss-cad-suite/bin/yosys` | Path to the `yosys` binary in OSS CAD Suite (`slang`, `dot`, and `ghdl` are located automatically from the same directory). |
+| `rtlSchematic.enableLinting` | `true` | Enable real-time project-wide SystemVerilog/Verilog linting (`slang`) and VHDL linting (`ghdl`). |
+| `rtlSchematic.lintOnOpen` | `true` | Automatically run compiler linting when opening an HDL file (in addition to on save). |
+| `rtlSchematic.showCodeLenses` | `true` | Show `Open Schematic` and reference-count Code Lenses above `module`, `entity`, and `interface` declarations. |
+| `rtlSchematic.hideClkRstByDefault` | `false` | Hide clock and reset nets by default when opening a schematic. |
+
+---
+
+## Quick Start
+
+1. Open any SystemVerilog (`.sv`), Verilog (`.v`), or VHDL (`.vhd`) project in VS Code.
+2. Watch the bottom status bar (**RTL Studio**) — indexing completes asynchronously in the background so menus and navigation are available immediately.
+3. Click the **circuit-board icon** in the editor title bar (or click **Open Schematic** above any module) to launch the interactive schematic viewer.
+4. Right-click any signal, block, or instantiation in your HDL editor and choose **View in RTL Block Diagram** to cross-probe directly into the schematic.

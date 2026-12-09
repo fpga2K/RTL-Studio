@@ -1,0 +1,160 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "VHDL",
+  "scopeName": "source.vhdl",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#conditional_analysis" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#declarations" },
+    { "include": "#attributes" },
+    { "include": "#types" },
+    { "include": "#keywords" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-dash.vhdl", "match": "--.*$" },
+        { "name": "comment.block.vhdl", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "conditional_analysis": {
+      "patterns": [
+        {
+          "name": "meta.preprocessor.directive.vhdl",
+          "match": "(?i)`(?:if|elsif|else|end|error|warning|protect)\\b"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "constant.numeric.bit-string.vhdl",
+          "match": "(?i)\\b\\d*(?:u|s)?(?:b|o|x|d)\"[0-9a-fA-FxXzZuUwWlLhH_\\-]*\""
+        },
+        {
+          "name": "string.quoted.double.vhdl",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.vhdl", "match": "\"\"" }
+          ]
+        },
+        {
+          "name": "string.quoted.single.vhdl",
+          "match": "'[^']'"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.based.vhdl",
+          "match": "(?i)\\b\\d+#[0-9a-f_]+(?:\\.[0-9a-f_]+)?#(?:e[+-]?\\d+)?\\b"
+        },
+        {
+          "name": "constant.numeric.float.vhdl",
+          "match": "(?i)\\b\\d+(?:_\\d+)*\\.\\d+(?:_\\d+)*(?:e[+-]?\\d+(?:_\\d+)*)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.vhdl",
+          "match": "(?i)\\b\\d+(?:_\\d+)*(?:e\\+?\\d+(?:_\\d+)*)?\\b"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "(?i)\\b(entity|component|package(?:\\s+body)?|configuration|context)\\s+([A-Za-z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.design-unit.vhdl" },
+            "2": { "name": "entity.name.type.vhdl" }
+          }
+        },
+        {
+          "match": "(?i)\\b(architecture)\\s+([A-Za-z][A-Za-z0-9_]*)\\s+(of)\\s+([A-Za-z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.design-unit.vhdl" },
+            "2": { "name": "entity.name.type.architecture.vhdl" },
+            "3": { "name": "keyword.other.vhdl" },
+            "4": { "name": "entity.name.type.entity.vhdl" }
+          }
+        },
+        {
+          "match": "(?i)\\b(function|procedure)\\s+([A-Za-z][A-Za-z0-9_]*|\"[^\"]+\")",
+          "captures": {
+            "1": { "name": "storage.type.function.vhdl" },
+            "2": { "name": "entity.name.function.vhdl" }
+          }
+        },
+        {
+          "match": "(?i)\\b(view)\\s+([A-Za-z][A-Za-z0-9_]*)\\s+(of)\\s+([A-Za-z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.view.vhdl" },
+            "2": { "name": "entity.name.type.view.vhdl" },
+            "3": { "name": "keyword.other.vhdl" },
+            "4": { "name": "entity.name.type.vhdl" }
+          }
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "support.variable.attribute.vhdl",
+          "match": "(?i)'(?:base|left|right|high|low|ascending|image|value|pos|val|succ|pred|leftof|rightof|left|right|range|reverse_range|length|delayed|stable|quiet|transaction|event|active|last_event|last_active|last_value|driving|driving_value|simple_name|instance_name|path_name|subtype|element|converse|designated_subtype|index|reflect|signal)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.standard.vhdl",
+          "match": "(?i)\\b(?:std_logic|std_logic_vector|std_ulogic|std_ulogic_vector|unsigned|signed|u_unsigned|u_signed|sfixed|ufixed|float|float32|float64|boolean|boolean_vector|bit|bit_vector|integer|integer_vector|natural|positive|real|real_vector|time|time_vector|character|string|severity_level|file_open_kind|file_open_status|line|text|side)\\b"
+        },
+        {
+          "name": "storage.type.vhdl",
+          "match": "(?i)\\b(?:signal|variable|constant|shared|file|type|subtype|record|array|range|units|access|alias|attribute|protected|private|view|interface)\\b"
+        },
+        {
+          "name": "storage.modifier.mode.vhdl",
+          "match": "(?i)\\b(?:in|out|inout|buffer|linkage|generic|port|map|pure|impure)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.flow.vhdl",
+          "match": "(?i)\\b(?:begin|end|if|then|elsif|else|case|when|others|for|while|loop|next|exit|return|wait|until|with|select|generate|block|process|postponed|assert|report|severity|force|release|null|open|reject|inertial|transport|unaffected|disconnect|after|guarded)\\b"
+        },
+        {
+          "name": "keyword.other.structure.vhdl",
+          "match": "(?i)\\b(?:library|use|all|entity|architecture|of|is|package|body|component|configuration|context|function|procedure|downto|to|new|group|label|literal|register|bus|default|parameter|property|sequence|strong|vmode|vprop|vunit|assume|assume_guarantee|cover|fairness|restrict|restrict_guarantee|vpkg)\\b"
+        },
+        {
+          "name": "keyword.operator.word.vhdl",
+          "match": "(?i)\\b(?:and|or|nand|nor|xor|xnor|not|sll|srl|sla|sra|rol|ror|mod|rem|abs)\\b"
+        },
+        {
+          "name": "support.function.standard.vhdl",
+          "match": "(?i)\\b(?:rising_edge|falling_edge|to_unsigned|to_signed|to_integer|resize|shift_left|shift_right|rotate_left|rotate_right|std_match|to_stdlogicvector|to_bitvector|to_x01|to_01|is_x)\\b"
+        },
+        {
+          "name": "constant.language.vhdl",
+          "match": "(?i)\\b(?:true|false|note|warning|error|failure|fs|ps|ns|us|ms|sec|min|hr)\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.vhdl",
+          "match": "<=|:=|=>|/=|\\?=|\\?/=|\\?<|\\?<=|\\?>|\\?>=|<>|\\*\\*|[+\\-*/&=<>,.:;()\\[\\]]"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+# Packaged VSIX binaries (rebuild anytime with `python3 build_vsix.py`)
+*.vsix
+
+# Dependencies & caches
+node_modules/
+__pycache__/
+*.pyc
+
+# OS / Editor files
+.DS_Store
+.vscode-test/
+*.log

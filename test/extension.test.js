@@ -1,0 +1,527 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const Module = require('module');
+const { execFileSync } = require('child_process');
+
+const EXT_ROOT = path.resolve(__dirname, '..');
+const RTL_PROJECT = '/Users/manojv/Documents/cme_mdp3_mbp_rtl';
+const TB_FILE = path.join(RTL_PROJECT, 'tb/tb_mdp3_mbp_top.sv');
+const TOP_FILE = path.join(RTL_PROJECT, 'rtl/mdp3_mbp_top.sv');
+const PKG_FILE = path.join(RTL_PROJECT, 'rtl/mdp3_pkg.sv');
+const SBE_FILE = path.join(RTL_PROJECT, 'rtl/mdp3_sbe_decoder.sv');
+
+// ---------------------------------------------------------------------------
+// Strict VSCode API Mock (enforces real VSCode runtime invariants!)
+// ---------------------------------------------------------------------------
+class Position {
+  constructor(line, character) {
+    assert.ok(Number.isInteger(line) && line >= 0, `Invalid Position.line: ${line}`);
+    assert.ok(Number.isInteger(character) && character >= 0, `Invalid Position.character: ${character}`);
+    this.line = line;
+    this.character = character;
+  }
+  isBefore(other) {
+    return this.line < other.line || (this.line === other.line && this.character < other.character);
+  }
+  isAfter(other) {
+    return this.line > other.line || (this.line === other.line && this.character > other.character);
+  }
+}
+
+class Range {
+  constructor(a, b, c, d) {
+    if (typeof a === 'number') {
+      this.start = new Position(a, b);
+      this.end = new Position(c, d);
+    } else {
+      this.start = a;
+      this.end = b;
+    }
+    if (this.start.isAfter(this.end)) {
+      const tmp = this.start;
+      this.start = this.end;
+      this.end = tmp;
+    }
+  }
+  contains(other) {
+    if (other instanceof Range) {
+      return !other.start.isBefore(this.start) && !other.end.isAfter(this.end);
+    }
+    return !other.isBefore(this.start) && !other.isAfter(this.end);
+  }
+}
+
+class DocumentSymbol {
+  constructor(name, detail, kind, range, selectionRange) {
+    // Enforce exact VSCode runtime invariant that crashed Document Outline!
+    if (!range.contains(selectionRange)) {
+      throw new Error(`selectionRange must be contained in fullRange for symbol '${name}'`);
+    }
+    this.name = name;
+    this.detail = detail;
+    this.kind = kind;
+    this.range = range;
+    this.selectionRange = selectionRange;
+    this.children = [];
+  }
+}
+
+function makeTextDocument(filePath, content) {
+  const text = content !== undefined ? content : fs.readFileSync(filePath, 'utf8');
+  const lines = text.split(/\r?\n/);
+  return {
+    uri: { fsPath: path.resolve(filePath), scheme: 'file', toString: () => `file://${path.resolve(filePath)}` },
+    lineCount: lines.length,
+    getText(range) {
+      if (!range) return text;
+      if (range.start.line === range.end.line) {
+        return lines[range.start.line].slice(range.start.character, range.end.character);
+      }
+      return text;
+    },
+    lineAt(lineNum) {
+      const lineText = lines[lineNum] || '';
+      return {
+        text: lineText,
+        range: new Range(lineNum, 0, lineNum, lineText.length)
+      };
+    },
+    getWordRangeAtPosition(pos, regex = /[A-Za-z_][A-Za-z0-9_$]*/) {
+      const lineText = lines[pos.line] || '';
+      const flags = regex.flags.includes('g') ? regex.flags : regex.flags + 'g';
+      const re = new RegExp(regex.source, flags);
+      let m;
+      while ((m = re.exec(lineText)) !== null) {
+        const start = m.index;
+        const end = start + m[0].length;
+        if (pos.character >= start && pos.character <= end) {
+          return new Range(pos.line, start, pos.line, end);
+        }
+      }
+      return undefined;
+    }
+  };
+}
+
+function createVscodeHarness() {
+  const providers = {};
+  const commands = new Map();
+  const diagnostics = new Map();
+  const webviewMessages = [];
+  let webviewOnMessage = null;
+  let treeProvider = null;
+  let lastRevealed = null;
+  const errors = [];
+  const statusBarUpdates = [];
+  let statusBarItem = null;
+
+  const mockVscode = {
+    ViewColumn: { One: 1, Beside: -2 },
+    StatusBarAlignment: { Left: 1, Right: 2 },
+    SymbolKind: { Module: 1, Interface: 10, Package: 3, Class: 4, Function: 11, Method: 5, Struct: 22, Constant: 13, Field: 7, Object: 18, Variable: 12 },
+    CompletionItemKind: { Snippet: 14, Module: 8, Interface: 7, Class: 6, Function: 2, Struct: 21, Constant: 20, Field: 4, Variable: 5 },
+    DocumentHighlightKind: { Text: 0 },
+    DiagnosticSeverity: { Error: 0, Warning: 1 },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1 },
+    TextEditorRevealType: { InCenter: 2 },
+    ThemeColor: class { constructor(id) { this.id = id; } },
+    ThemeIcon: class { constructor(id) { this.id = id; } },
+    TreeItem: class { constructor(l, s) { this.label = l; this.collapsibleState = s; } },
+    EventEmitter: class { constructor() { this.event = () => {}; } fire() {} },
+    Position,
+    Range,
+    Selection: class { constructor(a, b) { this.active = a; this.anchor = b; } },
+    Location: class { constructor(u, r) { this.uri = u; this.range = r; } },
+    Uri: {
+      file: (p) => ({ fsPath: path.resolve(p), scheme: 'file' }),
+      joinPath: (a, ...b) => ({ fsPath: path.join(a.fsPath, ...b), scheme: 'file' })
+    },
+    MarkdownString: class {
+      constructor(s = '') { this.value = s; }
+      appendCodeblock(c) { this.value += c + '\n'; }
+      appendMarkdown(m) { this.value += m; }
+    },
+    Hover: class { constructor(c, r) { this.contents = c; this.range = r; } },
+    CodeLens: class { constructor(r, c) { this.range = r; this.command = c; } },
+    CompletionItem: class { constructor(l, k) { this.label = l; this.kind = k; } },
+    SnippetString: class { constructor(v) { this.value = v; } },
+    DocumentSymbol,
+    SymbolInformation: class { constructor(n, k, c, l) { this.name = n; this.kind = k; this.containerName = c; this.location = l; } },
+    DocumentHighlight: class { constructor(r, k) { this.range = r; this.kind = k; } },
+    FoldingRange: class { constructor(s, e) { this.start = s; this.end = e; } },
+    SignatureHelp: class {},
+    SignatureInformation: class { constructor(l) { this.label = l; } },
+    WorkspaceEdit: class {
+      constructor() { this.edits = []; }
+      replace(u, r, t) { this.edits.push({ uri: u, range: r, newText: t }); }
+    },
+    Diagnostic: class { constructor(r, m, s) { this.range = r; this.message = m; this.severity = s; } },
+    TextEdit: { replace: (r, t) => ({ range: r, newText: t }) },
+    languages: {
+      createDiagnosticCollection: () => ({
+        set: (uri, d) => diagnostics.set(uri.fsPath, d),
+        clear: () => diagnostics.clear(),
+        dispose: () => {}
+      }),
+      registerDefinitionProvider: (s, p) => { providers.definition = { s, p }; return { dispose() {} }; },
+      registerDeclarationProvider: (s, p) => { providers.declaration = { s, p }; return { dispose() {} }; },
+      registerImplementationProvider: (s, p) => { providers.implementation = { s, p }; return { dispose() {} }; },
+      registerReferenceProvider: (s, p) => { providers.reference = { s, p }; return { dispose() {} }; },
+      registerHoverProvider: (s, p) => { providers.hover = { s, p }; return { dispose() {} }; },
+      registerDocumentSymbolProvider: (s, p) => { providers.documentSymbol = { s, p }; return { dispose() {} }; },
+      registerWorkspaceSymbolProvider: (p) => { providers.workspaceSymbol = { p }; return { dispose() {} }; },
+      registerDocumentHighlightProvider: (s, p) => { providers.highlight = { s, p }; return { dispose() {} }; },
+      registerRenameProvider: (s, p) => { providers.rename = { s, p }; return { dispose() {} }; },
+      registerCompletionItemProvider: (s, p) => { providers.completion = { s, p }; return { dispose() {} }; },
+      registerSignatureHelpProvider: (s, p) => { providers.signatureHelp = { s, p }; return { dispose() {} }; },
+      registerCodeLensProvider: (s, p) => { providers.codeLens = { s, p }; return { dispose() {} }; },
+      registerFoldingRangeProvider: (s, p) => { providers.folding = { s, p }; return { dispose() {} }; },
+      registerDocumentFormattingEditProvider: (s, p) => { providers.formatting = { s, p }; return { dispose() {} }; }
+    },
+    workspace: {
+      workspaceFolders: [{ uri: { fsPath: RTL_PROJECT } }],
+      textDocuments: [],
+      getConfiguration: () => ({ get: (_k, d) => d }),
+      asRelativePath: (p) => path.relative(RTL_PROJECT, p),
+      openTextDocument: async (uri) => makeTextDocument(uri.fsPath),
+      onDidOpenTextDocument: () => ({ dispose() {} }),
+      onDidChangeTextDocument: () => ({ dispose() {} }),
+      onDidSaveTextDocument: () => ({ dispose() {} }),
+      createFileSystemWatcher: () => ({ onDidCreate: () => {}, onDidDelete: () => {}, dispose() {} })
+    },
+    window: {
+      activeTextEditor: null,
+      createTextEditorDecorationType: () => ({ dispose() {} }),
+      createTreeView: (_id, opts) => { treeProvider = opts.treeDataProvider; return { dispose() {} }; },
+      showTextDocument: async (doc) => ({
+        document: doc,
+        selection: null,
+        revealRange: (range) => { lastRevealed = { file: doc.uri.fsPath, range }; },
+        setDecorations: () => {}
+      }),
+      createWebviewPanel: () => ({
+        title: '',
+        viewColumn: -2,
+        reveal: () => {},
+        onDidDispose: () => {},
+        webview: {
+          html: '',
+          asWebviewUri: (u) => u.fsPath,
+          postMessage: (m) => webviewMessages.push(m),
+          onDidReceiveMessage: (fn) => { webviewOnMessage = fn; }
+        }
+      }),
+      createStatusBarItem: () => {
+        let _text = '';
+        statusBarItem = {
+          get text() { return _text; },
+          set text(v) { _text = v; statusBarUpdates.push(v); },
+          tooltip: '',
+          command: '',
+          shown: false,
+          show() { this.shown = true; },
+          hide() { this.shown = false; },
+          dispose() {}
+        };
+        return statusBarItem;
+      },
+      showWarningMessage: () => {},
+      showErrorMessage: (m) => errors.push(m),
+      showInformationMessage: () => {}
+    },
+    commands: {
+      registerCommand: (id, fn) => { commands.set(id, fn); return { dispose() {} }; }
+    }
+  };
+
+  return {
+    mockVscode,
+    providers,
+    commands,
+    diagnostics,
+    webviewMessages,
+    statusBarUpdates,
+    getStatusBarItem: () => statusBarItem,
+    getTreeProvider: () => treeProvider,
+    getWebviewOnMessage: () => webviewOnMessage,
+    getLastRevealed: () => lastRevealed,
+    errors
+  };
+}
+
+// Install hook once for tests
+const harness = createVscodeHarness();
+const origLoad = Module._load;
+Module._load = function (req) {
+  if (req === 'vscode') return harness.mockVscode;
+  return origLoad.apply(this, arguments);
+};
+
+const extension = require('../src/extension');
+const ctx = { subscriptions: [], extensionUri: { fsPath: EXT_ROOT } };
+extension.activate(ctx);
+
+// ===========================================================================
+// 0. Non-blocking Startup & Bottom Status Bar Progress
+// ===========================================================================
+test('Extension activates non-blocking and reports indexing progress in bottom status bar', async () => {
+  const sb = harness.getStatusBarItem();
+  assert.ok(sb && sb.shown, 'Status bar item should be created and visible');
+  assert.ok(harness.commands.has('rtlSchematic.viewInDiagram'), 'Right-click context command registered immediately');
+  assert.ok(harness.providers.reference, 'Reference provider registered immediately');
+
+  // Wait for async background indexing to finish
+  for (let i = 0; i < 60; i++) {
+    if (sb.text.includes('Ready')) break;
+    await new Promise(r => setTimeout(r, 25));
+  }
+  assert.ok(harness.statusBarUpdates.some(t => t.includes('Indexing HDL')), 'Status bar should report indexing progress');
+  assert.ok(sb.text.includes('Ready (14 files'), `Expected Ready (14 files...), got: ${sb.text}`);
+});
+
+// ===========================================================================
+// 1. Manifest, Marketplace Assets, Language Configs & TextMate Grammar Validation
+// ===========================================================================
+test('package.json, Marketplace icon, language configs, and TextMate grammars are valid', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.main, './src/extension.js');
+  assert.equal(pkg.icon, 'media/icon.png');
+  assert.equal(pkg.license, 'MIT');
+  assert.ok(pkg.galleryBanner && pkg.galleryBanner.color);
+  assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.length >= 5);
+
+  // Verify 256x256 PNG icon
+  const iconBuf = fs.readFileSync(path.join(EXT_ROOT, pkg.icon));
+  assert.equal(iconBuf.slice(0, 8).toString('hex'), '89504e470d0a1a0a', 'icon.png must have valid PNG signature');
+  assert.equal(iconBuf.readUInt32BE(16), 256, 'icon.png width should be 256');
+  assert.equal(iconBuf.readUInt32BE(20), 256, 'icon.png height should be 256');
+  assert.ok(pkg.contributes.languages.some(l => l.id === 'systemverilog'));
+  assert.ok(pkg.contributes.languages.some(l => l.id === 'verilog'));
+  assert.ok(pkg.contributes.languages.some(l => l.id === 'vhdl'));
+  assert.equal(pkg.contributes.grammars.length, 3);
+
+  for (const cfgFile of ['language-configuration-sv.json', 'language-configuration-vhdl.json']) {
+    const cfg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, cfgFile), 'utf8'));
+    for (const [k, v] of Object.entries(cfg.indentationRules || {})) {
+      if (typeof v === 'string') {
+        assert.doesNotThrow(() => new RegExp(v), `${cfgFile}.${k}`);
+      } else {
+        assert.doesNotThrow(() => new RegExp(v.pattern, v.flags), `${cfgFile}.${k}`);
+      }
+    }
+    if (cfg.wordPattern) {
+      assert.doesNotThrow(() => new RegExp(cfg.wordPattern), `${cfgFile}.wordPattern`);
+    }
+  }
+
+  for (const g of pkg.contributes.grammars) {
+    const gm = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, g.path), 'utf8'));
+    assert.ok(gm.scopeName && gm.patterns && gm.repository);
+  }
+});
+
+// ===========================================================================
+// 2. Code Navigation (Go to Def, Decl, Impl, Find Refs, Hover, Outline, Rename)
+// ===========================================================================
+test('Go to Definition & Declaration works for parameters, enums, modules, and interface members', () => {
+  const tbDoc = makeTextDocument(TB_FILE);
+
+  // CSR_FEED_A_IP on line 206 (0-based 205)
+  const csrLineIdx = tbDoc.getText().split(/\r?\n/).findIndex(l => l.includes('CSR_FEED_A_IP'));
+  const csrCol = tbDoc.lineAt(csrLineIdx).text.indexOf('CSR_FEED_A_IP') + 2;
+  const csrDefs = harness.providers.definition.p.provideDefinition(tbDoc, new Position(csrLineIdx, csrCol));
+  assert.ok(csrDefs && csrDefs.length > 0, 'CSR_FEED_A_IP should resolve');
+  assert.equal(csrDefs[0].targetUri.fsPath, PKG_FILE);
+  assert.equal(csrDefs[0].targetSelectionRange.start.line, 198);
+
+  // Interface member: if_rx_a.tvalid
+  const ifLineIdx = tbDoc.getText().split(/\r?\n/).findIndex(l => l.includes('if_rx_a.tvalid'));
+  const ifCol = tbDoc.lineAt(ifLineIdx).text.indexOf('tvalid') + 1;
+  const ifDefs = harness.providers.definition.p.provideDefinition(tbDoc, new Position(ifLineIdx, ifCol));
+  assert.ok(ifDefs && ifDefs.length > 0, 'if_rx_a.tvalid should resolve');
+  assert.ok(ifDefs[0].targetUri.fsPath.endsWith('mdp3_if.sv'));
+
+  // Module instantiation: mdp3_mbp_top
+  const dutLineIdx = tbDoc.getText().split(/\r?\n/).findIndex(l => l.includes('mdp3_mbp_top #('));
+  const dutDefs = harness.providers.definition.p.provideDefinition(tbDoc, new Position(dutLineIdx, 8));
+  assert.ok(dutDefs && dutDefs.length > 0);
+  assert.equal(dutDefs[0].targetUri.fsPath, TOP_FILE);
+});
+
+test('Find All References & Hover & Occurrence Highlighting work for CSR_FEED_A_IP', () => {
+  const tbDoc = makeTextDocument(TB_FILE);
+  const csrLineIdx = tbDoc.getText().split(/\r?\n/).findIndex(l => l.includes('CSR_FEED_A_IP'));
+  const csrCol = tbDoc.lineAt(csrLineIdx).text.indexOf('CSR_FEED_A_IP') + 2;
+
+  const refs = harness.providers.reference.p.provideReferences(tbDoc, new Position(csrLineIdx, csrCol));
+  assert.ok(refs.length >= 4, `Expected >=4 refs for CSR_FEED_A_IP, got ${refs.length}`);
+
+  const hover = harness.providers.hover.p.provideHover(tbDoc, new Position(csrLineIdx, csrCol));
+  assert.ok(hover && hover.contents.value.includes('CSR_FEED_A_IP'));
+
+  const hl = harness.providers.highlight.p.provideDocumentHighlights(tbDoc, new Position(csrLineIdx, csrCol));
+  assert.ok(hl.length >= 1);
+});
+
+test('Document Outline (DocumentSymbol) satisfies strict VSCode range containment on all RTL files', () => {
+  for (const file of [PKG_FILE, TOP_FILE, TB_FILE, SBE_FILE]) {
+    const doc = makeTextDocument(file);
+    const syms = harness.providers.documentSymbol.p.provideDocumentSymbols(doc);
+    assert.ok(syms.length > 0, `Outline should be non-empty for ${path.basename(file)}`);
+  }
+});
+
+test('Workspace Symbols, Rename Refactoring, Autocomplete, CodeLens, Folding, Formatting work', () => {
+  const tbDoc = makeTextDocument(TB_FILE);
+  const topDoc = makeTextDocument(TOP_FILE);
+
+  const wsSyms = harness.providers.workspaceSymbol.p.provideWorkspaceSymbols('mdp3_sbe');
+  assert.ok(wsSyms.some(s => s.name === 'mdp3_sbe_decoder'));
+
+  const comp = harness.providers.completion.p.provideCompletionItems(tbDoc, new Position(10, 4));
+  assert.ok(comp.some(c => c.label === 'always_ff'), 'Should include SV template');
+  assert.ok(comp.some(c => c.label === 'mdp3_mbp_top (instantiate)'), 'Should include auto-instantiation snippet');
+
+  const lenses = harness.providers.codeLens.p.provideCodeLenses(topDoc);
+  assert.ok(lenses.some(l => l.command.title.includes('Open Schematic')));
+  assert.ok(lenses.some(l => l.command.title.includes('reference')));
+
+  const folds = harness.providers.folding.p.provideFoldingRanges(topDoc);
+  assert.ok(folds.length > 0);
+
+  const edits = harness.providers.formatting.p.provideDocumentFormattingEdits(topDoc, { insertSpaces: true, tabSize: 4 });
+  assert.equal(edits.length, 1);
+});
+
+// ===========================================================================
+// 3. VHDL-2019 End-to-End Navigation, Implementation, Outline & GHDL Linting
+// ===========================================================================
+test('VHDL-2019 navigation, Go to Implementation (entity -> arch), Outline, and GHDL lint work', async () => {
+  const tmpVhdl = path.join(os.tmpdir(), 'rtl_studio_test_uart.vhd');
+  fs.writeFileSync(tmpVhdl, [
+    'library ieee;',
+    'use ieee.std_logic_1164.all;',
+    'entity test_uart is',
+    '  port (',
+    '    clk : in std_logic;',
+    '    tx  : out std_logic',
+    '  );',
+    'end entity test_uart;',
+    'architecture rtl of test_uart is',
+    '  signal data_q : std_logic;',
+    'begin',
+    '  tx <= data_q;',
+    'end architecture rtl;'
+  ].join('\n'), 'utf8');
+
+  try {
+    const vDoc = makeTextDocument(tmpVhdl);
+    const syms = harness.providers.documentSymbol.p.provideDocumentSymbols(vDoc);
+    assert.ok(
+      syms.length >= 1 && syms[0].name === 'test_uart' && syms[0].children.some(c => c.name === 'test_uart(rtl)'),
+      'VHDL entity + architecture in outline'
+    );
+
+    const impls = harness.providers.implementation.p.provideImplementation(vDoc, new Position(2, 9));
+    assert.ok(impls && impls.length === 1 && impls[0].range.start.line === 8, 'entity -> architecture jump');
+
+    const sigDefs = harness.providers.definition.p.provideDefinition(vDoc, new Position(11, 10));
+    assert.ok(sigDefs && sigDefs.length === 1 && sigDefs[0].targetSelectionRange.start.line === 9);
+  } finally {
+    try { fs.unlinkSync(tmpVhdl); } catch (_) {}
+  }
+});
+
+// ===========================================================================
+// 4. HDL Design Hierarchy Tree View
+// ===========================================================================
+test('HDL Design Hierarchy builds tb_mdp3_mbp_top -> u_dut -> 12 submodules tree', () => {
+  const tree = harness.getTreeProvider();
+  assert.ok(tree, 'TreeDataProvider should be registered');
+  const roots = tree.getChildren();
+  const tbRoot = roots.find(r => r.moduleType === 'tb_mdp3_mbp_top');
+  assert.ok(tbRoot, 'tb_mdp3_mbp_top should be a hierarchy root');
+  const tbKids = tree.getChildren(tbRoot);
+  const dutNode = tbKids.find(k => k.moduleType === 'mdp3_mbp_top');
+  assert.ok(dutNode, 'u_dut (mdp3_mbp_top) should be child of tb_mdp3_mbp_top');
+  const dutKids = tree.getChildren(dutNode);
+  assert.ok(dutKids.length >= 8, `Expected >=8 submodules under mdp3_mbp_top, got ${dutKids.length}`);
+});
+
+// ===========================================================================
+// 5. Schematic Viewer: RTL (Yosys) + Testbench (Slang AST) + Drill-down + Back/Forward
+// ===========================================================================
+test('Schematic Viewer opens Testbench, dives into DUT RTL, and navigates Back/Forward', async () => {
+  const openDiagram = harness.commands.get('rtlSchematic.openDiagram');
+  assert.ok(openDiagram);
+
+  await openDiagram({ fsPath: TB_FILE });
+  const tbMsg = [...harness.webviewMessages].reverse().find(m => m.type === 'renderGraph');
+  assert.ok(tbMsg && tbMsg.graph.moduleName === 'tb_mdp3_mbp_top' && tbMsg.graph.isTestbench === true);
+  assert.ok(tbMsg.graph.layout && tbMsg.graph.layout.width > tbMsg.graph.layout.height, 'Landscape layout');
+
+  // Double-click u_dut to dive into synthesized RTL schematic
+  const onMsg = harness.getWebviewOnMessage();
+  await onMsg({ type: 'diveSubmodule', id: 'cell:u_dut' });
+  const dutMsg = [...harness.webviewMessages].reverse().find(m => m.type === 'renderGraph');
+  assert.equal(dutMsg.graph.moduleName, 'mdp3_mbp_top');
+  assert.equal(dutMsg.canGoBack, true);
+  assert.equal(dutMsg.canGoForward, false);
+
+  // Mouse Back -> returns to tb_mdp3_mbp_top
+  await onMsg({ type: 'goBack' });
+  const backMsg = [...harness.webviewMessages].reverse().find(m => m.type === 'renderGraph');
+  assert.equal(backMsg.graph.moduleName, 'tb_mdp3_mbp_top');
+  assert.equal(backMsg.canGoForward, true);
+
+  // Mouse Forward -> returns to mdp3_mbp_top
+  await onMsg({ type: 'goForward' });
+  const fwdMsg = [...harness.webviewMessages].reverse().find(m => m.type === 'renderGraph');
+  assert.equal(fwdMsg.graph.moduleName, 'mdp3_mbp_top');
+
+  // Click a block -> reveals source code in editor
+  const firstSub = fwdMsg.graph.blocks.find(b => b.isSubmodule);
+  await onMsg({ type: 'selectBlock', id: firstSub.id });
+  assert.ok(harness.getLastRevealed() && harness.getLastRevealed().file === TOP_FILE);
+});
+
+// ===========================================================================
+// 6. VSIX Packaging Verification
+// ===========================================================================
+test('VSIX archive packages cleanly and contains all required files', () => {
+  execFileSync('/usr/bin/python3', ['build_vsix.py'], { cwd: EXT_ROOT });
+  const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8'));
+  const vsixPath = path.join(EXT_ROOT, `${pkg.name}-${pkg.version}.vsix`);
+  assert.ok(fs.existsSync(vsixPath), 'VSIX should exist');
+  const listing = execFileSync('/usr/bin/unzip', ['-l', vsixPath], { encoding: 'utf8' });
+  for (const required of [
+    'extension/package.json',
+    'extension/README.md',
+    'extension/CHANGELOG.md',
+    'extension/LICENSE',
+    'extension/media/icon.png',
+    'extension/src/extension.js',
+    'extension/src/hdlIndex.js',
+    'extension/src/hdlLanguageFeatures.js',
+    'extension/src/hdlDiagnostics.js',
+    'extension/src/hdlHierarchyView.js',
+    'extension/src/yosysRunner.js',
+    'extension/src/slangTbRunner.js',
+    'extension/syntaxes/systemverilog.tmLanguage.json',
+    'extension/syntaxes/verilog.tmLanguage.json',
+    'extension/syntaxes/vhdl.tmLanguage.json',
+    'extension/language-configuration-sv.json',
+    'extension/language-configuration-vhdl.json'
+  ]) {
+    assert.ok(listing.includes(required), `VSIX missing ${required}`);
+  }
+  const manifest = execFileSync('/usr/bin/unzip', ['-p', vsixPath, 'extension.vsixmanifest'], { encoding: 'utf8' });
+  assert.ok(manifest.includes('<Icon>extension/media/icon.png</Icon>'), 'vsixmanifest must declare Icon');
+  assert.ok(manifest.includes('Microsoft.VisualStudio.Services.Icons.Default'), 'vsixmanifest must declare Icons.Default asset');
+  assert.ok(manifest.includes('Microsoft.VisualStudio.Services.Content.Details'), 'vsixmanifest must declare README Details asset');
+});

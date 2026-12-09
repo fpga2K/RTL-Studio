@@ -1,0 +1,201 @@
+{
+  "name": "rtl-schematic-viewer",
+  "displayName": "RTL Studio (HDL IDE + Schematic Viewer)",
+  "description": "VHDL-2019, Verilog-2005, and SystemVerilog-2023 syntax highlighting, code navigation, real-time slang/ghdl linting, design hierarchy, and interactive RTL/testbench schematic viewer.",
+  "version": "0.6.0",
+  "publisher": "local-rtl",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Visualization",
+    "Linters",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onLanguage:systemverilog",
+    "onLanguage:verilog",
+    "onLanguage:vhdl",
+    "workspaceContains:**/*.sv",
+    "workspaceContains:**/*.v",
+    "workspaceContains:**/*.vhd",
+    "workspaceContains:**/*.vhdl",
+    "onView:rtlSchematic.hierarchyView",
+    "onCommand:rtlSchematic.openDiagram",
+    "onCommand:rtlSchematic.viewInDiagram"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "systemverilog",
+        "aliases": [
+          "SystemVerilog",
+          "systemverilog",
+          "sv"
+        ],
+        "extensions": [
+          ".sv",
+          ".svh",
+          ".sva",
+          ".svp"
+        ],
+        "configuration": "./language-configuration-sv.json"
+      },
+      {
+        "id": "verilog",
+        "aliases": [
+          "Verilog",
+          "verilog"
+        ],
+        "extensions": [
+          ".v",
+          ".vh",
+          ".vl"
+        ],
+        "configuration": "./language-configuration-sv.json"
+      },
+      {
+        "id": "vhdl",
+        "aliases": [
+          "VHDL",
+          "vhdl"
+        ],
+        "extensions": [
+          ".vhd",
+          ".vhdl",
+          ".vho",
+          ".vht"
+        ],
+        "configuration": "./language-configuration-vhdl.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "systemverilog",
+        "scopeName": "source.systemverilog",
+        "path": "./syntaxes/systemverilog.tmLanguage.json"
+      },
+      {
+        "language": "verilog",
+        "scopeName": "source.verilog",
+        "path": "./syntaxes/verilog.tmLanguage.json"
+      },
+      {
+        "language": "vhdl",
+        "scopeName": "source.vhdl",
+        "path": "./syntaxes/vhdl.tmLanguage.json"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "rtlSchematic.hierarchyView",
+          "name": "HDL Design Hierarchy"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "rtlSchematic.openDiagram",
+        "title": "RTL Schematic: Open Block Diagram",
+        "icon": "$(circuit-board)"
+      },
+      {
+        "command": "rtlSchematic.viewInDiagram",
+        "title": "View in RTL Block Diagram"
+      },
+      {
+        "command": "rtlSchematic.refreshHierarchy",
+        "title": "Refresh HDL Design Hierarchy",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "rtlSchematic.openHierarchyItemSchematic",
+        "title": "Open Schematic",
+        "icon": "$(circuit-board)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "rtlSchematic.viewInDiagram",
+          "when": "resourceExtname == .sv || resourceExtname == .v || resourceExtname == .svh || editorLangId == systemverilog || editorLangId == verilog",
+          "group": "navigation@1"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "rtlSchematic.openDiagram",
+          "when": "resourceExtname == .sv || resourceExtname == .v || editorLangId == systemverilog || editorLangId == verilog",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "rtlSchematic.refreshHierarchy",
+          "when": "view == rtlSchematic.hierarchyView",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "rtlSchematic.openHierarchyItemSchematic",
+          "when": "view == rtlSchematic.hierarchyView && viewItem == svUnit",
+          "group": "inline"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "RTL Studio & Schematic Viewer",
+      "properties": {
+        "rtlSchematic.yosysPath": {
+          "type": "string",
+          "default": "/Users/manojv/Documents/oss-cad-suite/bin/yosys",
+          "description": "Path to Yosys binary in OSS CAD Suite (slang, dot, and ghdl are resolved from the same bin directory)."
+        },
+        "rtlSchematic.enableLinting": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable real-time project-wide SystemVerilog/Verilog linting (slang) and VHDL linting (ghdl)."
+        },
+        "rtlSchematic.lintOnOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically compile/lint SystemVerilog, Verilog, and VHDL files when opened or saved."
+        },
+        "rtlSchematic.showCodeLenses": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inline CodeLens actions (Open Schematic, reference counts) above module, interface, and entity declarations."
+        },
+        "rtlSchematic.hideClkRstByDefault": {
+          "type": "boolean",
+          "default": false,
+          "description": "Hide clock and reset nets by default when opening an RTL schematic."
+        }
+      }
+    }
+  },
+  "icon": "media/icon.png",
+  "license": "MIT",
+  "galleryBanner": {
+    "color": "#0B1324",
+    "theme": "dark"
+  },
+  "keywords": [
+    "systemverilog",
+    "verilog",
+    "vhdl",
+    "rtl",
+    "schematic",
+    "fpga",
+    "asic",
+    "hdl",
+    "yosys",
+    "slang",
+    "ghdl"
+  ]
+}

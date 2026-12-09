@@ -1,0 +1,122 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Verilog",
+  "scopeName": "source.verilog",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#attributes" },
+    { "include": "#preprocessor" },
+    { "include": "#system_tasks" },
+    { "include": "#numbers" },
+    { "include": "#declarations" },
+    { "include": "#types" },
+    { "include": "#keywords" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.verilog", "match": "//.*$" },
+        { "name": "comment.block.verilog", "begin": "/\\*", "end": "\\*/" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.verilog",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.verilog", "match": "\\\\." },
+            { "name": "constant.other.placeholder.verilog", "match": "%[-+0 #]*\\d*(?:\\.\\d+)?[bBoOdDhHxXfFeEgGcCsStTmMvV%]" }
+          ]
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        { "name": "meta.attribute.verilog", "begin": "\\(\\*", "end": "\\*\\)" }
+      ]
+    },
+    "preprocessor": {
+      "patterns": [
+        {
+          "name": "meta.preprocessor.directive.verilog",
+          "match": "`(?:define|undef|ifdef|ifndef|elsif|else|endif|include|timescale|default_nettype|resetall|celldefine|endcelldefine|unconnected_drive|nounconnected_drive|pragma|line|begin_keywords|end_keywords)\\b"
+        },
+        {
+          "name": "constant.other.macro.verilog",
+          "match": "`[A-Za-z_][A-Za-z0-9_$]*\\b"
+        }
+      ]
+    },
+    "system_tasks": {
+      "patterns": [
+        { "name": "support.function.system.verilog", "match": "\\$[A-Za-z_][A-Za-z0-9_$]*\\b" }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.based.verilog", "match": "\\b\\d*\\s*'[sS]?[bBoOdDhH][0-9a-fA-FxXzZ?_]+\\b" },
+        { "name": "constant.numeric.float.verilog", "match": "\\b\\d+(?:_\\d+)*\\.\\d+(?:_\\d+)*(?:[eE][+-]?\\d+)?\\b" },
+        { "name": "constant.numeric.integer.verilog", "match": "\\b\\d+(?:_\\d+)*\\b" }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(module|macromodule|primitive)\\s+([A-Za-z_][A-Za-z0-9_$]*)",
+          "captures": {
+            "1": { "name": "storage.type.module.verilog" },
+            "2": { "name": "entity.name.type.module.verilog" }
+          }
+        },
+        {
+          "match": "\\b(function|task)\\s+(?:(automatic)\\s+)?(?:(?:signed|integer|real|realtime|time|reg)\\s+)?(?:\\[[^\\]]+\\]\\s+)?([A-Za-z_][A-Za-z0-9_$]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.verilog" },
+            "2": { "name": "storage.modifier.verilog" },
+            "3": { "name": "entity.name.function.verilog" }
+          }
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.data.verilog",
+          "match": "\\b(?:reg|wire|tri|tri0|tri1|triand|trior|trireg|wand|wor|uwire|supply0|supply1|integer|real|realtime|time|event|genvar|signed|unsigned|automatic)\\b"
+        },
+        {
+          "name": "storage.modifier.port.verilog",
+          "match": "\\b(?:input|output|inout|parameter|localparam|specparam|defparam)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.flow.verilog",
+          "match": "\\b(?:always|initial|assign|deassign|force|release|begin|end|if|else|case|casex|casez|endcase|default|for|forever|while|repeat|fork|join|wait|disable|generate|endgenerate)\\b"
+        },
+        {
+          "name": "keyword.other.structure.verilog",
+          "match": "\\b(?:module|macromodule|endmodule|function|endfunction|task|endtask|posedge|negedge|edge|specify|endspecify|primitive|endprimitive|table|endtable|config|endconfig|design|instance|liblist|use|cell|incdir|include|library|scalared|vectored|small|medium|large)\\b"
+        },
+        {
+          "name": "support.type.primitive.verilog",
+          "match": "\\b(?:and|nand|or|nor|xor|xnor|buf|not|bufif0|bufif1|notif0|notif1|nmos|pmos|rnmos|rpmos|cmos|rcmos|tran|rtran|tranif0|tranif1|rtranif0|rtranif1|pullup|pulldown)\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.verilog",
+          "match": "<<<|>>>|<<|>>|===|!==|==|!=|<=|>=|&&|\\|\\||\\*\\*|\\+:|\\-:|~&|~\\||~\\^|\\^~|[+\\-*/%&|^~!?:=<>@]"
+        }
+      ]
+    }
+  }
+}

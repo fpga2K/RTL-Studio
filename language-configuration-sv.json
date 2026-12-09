@@ -1,0 +1,50 @@
+{
+  "comments": {
+    "lineComment": "//",
+    "blockComment": ["/*", "*/"]
+  },
+  "brackets": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["begin", "end"],
+    ["module", "endmodule"],
+    ["interface", "endinterface"],
+    ["package", "endpackage"],
+    ["class", "endclass"],
+    ["function", "endfunction"],
+    ["task", "endtask"],
+    ["case", "endcase"],
+    ["generate", "endgenerate"],
+    ["property", "endproperty"],
+    ["sequence", "endsequence"],
+    ["clocking", "endclocking"],
+    ["covergroup", "endgroup"],
+    ["program", "endprogram"],
+    ["checker", "endchecker"]
+  ],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "/*", "close": " */", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["\"", "\""]
+  ],
+  "wordPattern": "`?[A-Za-z_$][A-Za-z0-9_$]*",
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*(?:(?:module|macromodule|interface|package|program|class|virtual\\s+class|function|task|case|casex|casez|unique\\s+case|priority\\s+case|generate|fork|clocking|covergroup|property|sequence|checker|specify|primitive)\\b|.*\\bbegin\\b(?![^/]*\\bend\\b)|.*\\{\\s*$)",
+    "decreaseIndentPattern": "^\\s*(?:end|endmodule|endinterface|endpackage|endprogram|endclass|endfunction|endtask|endcase|endgenerate|join|join_any|join_none|endclocking|endgroup|endproperty|endsequence|endchecker|endspecify|endprimitive|\\})\\b"
+  },
+  "folding": {
+    "markers": {
+      "start": "^\\s*//\\s*#?region\\b",
+      "end": "^\\s*//\\s*#?endregion\\b"
+    }
+  }
+}
