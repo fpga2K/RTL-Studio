@@ -279,6 +279,11 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
       }
     );
 
+    currentPanel.iconPath = {
+      light: vscode.Uri.joinPath(context.extensionUri, 'media', 'sidebar-icon-light.svg'),
+      dark: vscode.Uri.joinPath(context.extensionUri, 'media', 'sidebar-icon-dark.svg')
+    };
+
     currentPanel.webview.html = getWebviewHtml(context, currentPanel.webview);
 
     currentPanel.onDidDispose(() => {
