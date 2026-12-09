@@ -108,6 +108,13 @@
   function computeBlockPins(b, r, pinPos) {
     const kind = b.symbolKind || (b.isSubmodule ? 'submodule' : 'generic');
 
+    if (kind === 'vcc' || kind === 'gnd' || kind === 'const') {
+      b.outputs.forEach((pin) => {
+        pinPos.set(`${b.id}|${pin.name}`, { x: r.x + r.w - 2, y: r.y + r.h / 2, side: 'right' });
+      });
+      return;
+    }
+
     if (kind === 'and' || kind === 'or' || kind === 'xor' || kind === 'xnor') {
       const nIn = Math.max(1, b.inputs.length);
       b.inputs.forEach((pin, idx) => {
@@ -279,6 +286,39 @@
     const kind = b.symbolKind || (b.isSubmodule ? 'submodule' : 'generic');
     const w = r.w;
     const h = r.h;
+
+    if (kind === 'vcc') {
+      // Electrical VCC / Logic-1 Power Rail Symbol
+      const midY = h / 2;
+      el('path', { class: 'const-vcc-stroke', d: `M 14,10 L 14,${midY} L ${w - 2},${midY}` }, g);
+      el('path', { class: 'const-vcc-stroke', d: 'M 7,10 L 21,10' }, g);
+      el('path', { class: 'const-vcc-fill', d: 'M 14,3 L 9,10 L 19,10 Z' }, g);
+      const t = el('text', { class: 'const-vcc-text', x: 14, y: h - 2, 'text-anchor': 'middle' }, g);
+      t.textContent = b.displayName === 'VCC' ? 'VCC' : b.displayName;
+      drawGatePinDots(b, r, g);
+      return;
+    }
+
+    if (kind === 'gnd') {
+      // Electrical GND / Logic-0 Ground Symbol
+      const midY = h / 2;
+      el('path', { class: 'const-gnd-stroke', d: `M 14,${midY} L ${w - 2},${midY}` }, g);
+      el('path', { class: 'const-gnd-stroke', d: `M 14,${midY} L 14,20` }, g);
+      el('path', { class: 'const-gnd-stroke', d: 'M 6,20 L 22,20 M 9,24 L 19,24 M 12,28 L 16,28' }, g);
+      const t = el('text', { class: 'const-gnd-text', x: 14, y: 10, 'text-anchor': 'middle' }, g);
+      t.textContent = b.displayName === 'GND' ? 'GND' : b.displayName;
+      drawGatePinDots(b, r, g);
+      return;
+    }
+
+    if (kind === 'const') {
+      // Compact Constant Value Pill Block (e.g. 16'h0008, 3'd2, 1'bx)
+      el('rect', { class: 'gate-shape const-shape', x: 2, y: 2, width: w - 6, height: h - 4, rx: 4, ry: 4 }, g);
+      const t = el('text', { class: 'const-val-text', x: (w - 4) / 2, y: h / 2 + 3.5, 'text-anchor': 'middle' }, g);
+      t.textContent = b.displayName;
+      drawGatePinDots(b, r, g);
+      return;
+    }
 
     if (kind === 'and') {
       // Classic IEEE D-shaped AND gate

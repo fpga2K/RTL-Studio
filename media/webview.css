@@ -325,6 +325,55 @@ button:disabled {
   stroke: #75beff;
 }
 
+.gate-shape.const-shape {
+  fill: #2b2418;
+  stroke: #d7ba7d;
+  stroke-width: 1.5;
+}
+
+.const-vcc-stroke {
+  fill: none;
+  stroke: #f48771;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.const-vcc-fill {
+  fill: #f48771;
+  stroke: #f48771;
+  stroke-width: 1;
+}
+
+.const-vcc-text {
+  fill: #f48771;
+  font-size: 8px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.const-gnd-stroke {
+  fill: none;
+  stroke: #4ec9b0;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.const-gnd-text {
+  fill: #4ec9b0;
+  font-size: 8px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.const-val-text {
+  fill: #f0d8a8;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 .gate-arc {
   fill: none;
   stroke: #c586c0;

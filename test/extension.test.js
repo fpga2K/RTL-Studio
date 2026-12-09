@@ -577,3 +577,35 @@ test('RTL Studio sidebar registers all views, discovers libraries & testbenches,
   const checks = await verifyToolchainSetup('/Users/manojv/Documents/oss-cad-suite/bin/yosys');
   assert.ok(checks.every(c => c.ok), `All toolchain checks should pass: ${JSON.stringify(checks)}`);
 });
+
+// ===========================================================================
+// 8. Static Constants, VCC (1's), and GND (0's) Connected to MUX Inputs
+// ===========================================================================
+test('MUX static default inputs are connected to VCC, GND, or Constant blocks in mdp3_sbe_decoder', async () => {
+  const { elaborateModule } = require('../src/yosysRunner');
+  const graph = await elaborateModule({
+    yosysPath: '/Users/manojv/Documents/oss-cad-suite/bin/yosys',
+    targetFile: SBE_FILE,
+    topModule: 'mdp3_sbe_decoder'
+  });
+
+  const vccBlocks = graph.blocks.filter(b => b.symbolKind === 'vcc');
+  const gndBlocks = graph.blocks.filter(b => b.symbolKind === 'gnd');
+  const constBlocks = graph.blocks.filter(b => b.symbolKind === 'const');
+  assert.ok(vccBlocks.length > 0, 'Should generate VCC blocks for logic-1 constants');
+  assert.ok(gndBlocks.length > 0, 'Should generate GND blocks for logic-0 constants');
+  assert.ok(constBlocks.length > 0, 'Should generate constant value blocks for multi-bit literals');
+
+  // Verify every MUX input pin (A, B, S) has a connected driving net
+  const drivenPins = new Set();
+  for (const n of graph.nets) {
+    for (const s of n.sinks) drivenPins.add(`${s.nodeId}|${s.portName}`);
+  }
+  const muxBlocks = graph.blocks.filter(b => b.symbolKind === 'mux');
+  assert.ok(muxBlocks.length > 0, 'mdp3_sbe_decoder should have MUX gates');
+  for (const m of muxBlocks) {
+    for (const pin of m.inputs) {
+      assert.ok(drivenPins.has(`${m.id}|${pin.name}`), `MUX ${m.id} input ${pin.name} must be connected`);
+    }
+  }
+});

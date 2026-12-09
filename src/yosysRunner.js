@@ -90,6 +90,10 @@ function classifyCellSymbol(cellType, isSubmodule) {
  */
 function measureBlock(b) {
   const kind = b.symbolKind || classifyCellSymbol(b.type, b.isSubmodule);
+  if (kind === 'vcc' || kind === 'gnd') return { w: 36, h: 32 };
+  if (kind === 'const') {
+    return { w: Math.max(48, Math.ceil((b.displayName || '').length * 6.8 + 18)), h: 22 };
+  }
   if (kind === 'and') return { w: 60, h: 38 };
   if (kind === 'or') return { w: 62, h: 38 };
   if (kind === 'xor' || kind === 'xnor') return { w: 66, h: 38 };
@@ -472,7 +476,74 @@ function buildGraphModel(yosysJson, topName, projectRoot, projectFiles) {
     }
   }
 
+  const classifyConstantBits = (bits) => {
+    if (!Array.isArray(bits) || bits.length === 0) return null;
+    if (!bits.every(b => typeof b === 'string')) return null;
+    const w = bits.length;
+    if (bits.every(b => b === '0')) {
+      return { symbolKind: 'gnd', label: w === 1 ? 'GND' : `${w}'d0`, valueStr: w === 1 ? "1'b0" : `${w}'d0`, width: w };
+    }
+    if (bits.every(b => b === '1')) {
+      return { symbolKind: 'vcc', label: w === 1 ? 'VCC' : `${w}'h${((1n << BigInt(w)) - 1n).toString(16).toUpperCase()}`, valueStr: w === 1 ? "1'b1" : `${w}'h${((1n << BigInt(w)) - 1n).toString(16).toUpperCase()}`, width: w };
+    }
+    const msbFirst = bits.slice().reverse().join('');
+    if (bits.every(b => b === 'x' || b === 'X')) {
+      return { symbolKind: 'const', label: `${w}'bx`, valueStr: `${w}'bx`, width: w };
+    }
+    if (bits.every(b => b === 'z' || b === 'Z')) {
+      return { symbolKind: 'const', label: `${w}'bz`, valueStr: `${w}'bz`, width: w };
+    }
+    if (/^[01]+$/.test(msbFirst)) {
+      const val = BigInt('0b' + msbFirst);
+      const fmt = (w <= 4)
+        ? `${w}'b${msbFirst}`
+        : (val <= 255n ? `${w}'d${val.toString(10)}` : `${w}'h${val.toString(16).toUpperCase()}`);
+      return { symbolKind: 'const', label: fmt, valueStr: fmt, width: w };
+    }
+    const shortBits = msbFirst.length > 8 ? msbFirst.slice(0, 6) + '…' : msbFirst;
+    return { symbolKind: 'const', label: `${w}'b${shortBits}`, valueStr: `${w}'b${msbFirst}`, width: w };
+  };
+
   const blocks = [];
+  const constNets = [];
+  let constIdx = 0;
+
+  const attachConstantSource = (bits, sinkEndpoint, srcLocs) => {
+    const info = classifyConstantBits(bits);
+    if (!info) return;
+    const cid = `const:${constIdx++}`;
+    blocks.push({
+      id: cid,
+      name: info.label,
+      displayName: info.label,
+      type: info.symbolKind === 'vcc' ? 'VCC' : info.symbolKind === 'gnd' ? 'GND' : 'CONST',
+      isSubmodule: false,
+      symbolKind: info.symbolKind,
+      constValue: info.valueStr,
+      src: srcLocs || [],
+      defSrc: null,
+      inputs: [],
+      outputs: [{ name: 'Y', direction: 'output', width: info.width, bits }]
+    });
+    constNets.push({
+      name: info.valueStr,
+      aliases: [info.label],
+      width: info.width,
+      isClkRst: false,
+      isConst: true,
+      src: srcLocs || [],
+      driver: { nodeId: cid, portName: 'Y', isTopPort: false },
+      sinks: [{ ...sinkEndpoint, bitCount: info.width }]
+    });
+  };
+
+  // Also connect top-level outputs driven directly by static constants
+  for (const p of topPorts) {
+    if (p.direction === 'output') {
+      attachConstantSource(p.bits, { nodeId: p.id, portName: p.name, isTopPort: true }, p.src);
+    }
+  }
+
   for (const [cName, cVal] of Object.entries(topMod.cells || {})) {
     const rawType = cVal.type || '';
     const isPrimitive = rawType.startsWith('$');
@@ -500,8 +571,15 @@ function buildGraphModel(yosysJson, topName, projectRoot, projectFiles) {
         }
       } else {
         inputs.push(portObj);
+        let hasNumeric = false;
         for (const b of bits) {
-          addSink(b, { nodeId: blockId, portName: pName, isTopPort: false });
+          if (typeof b === 'number') {
+            hasNumeric = true;
+            addSink(b, { nodeId: blockId, portName: pName, isTopPort: false });
+          }
+        }
+        if (!hasNumeric && bits.length > 0) {
+          attachConstantSource(bits, { nodeId: blockId, portName: pName, isTopPort: false }, src);
         }
       }
     }
@@ -585,6 +663,13 @@ function buildGraphModel(yosysJson, topName, projectRoot, projectFiles) {
       src,
       driver: entry.driver,
       sinks
+    });
+  }
+
+  for (const cn of constNets) {
+    nets.push({
+      id: `net:${netIdx++}`,
+      ...cn
     });
   }
 
