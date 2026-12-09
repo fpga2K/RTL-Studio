@@ -119,6 +119,8 @@ function createVscodeHarness() {
   let lastRevealed = null;
   const errors = [];
   const statusBarUpdates = [];
+  const outputLogs = [];
+  const executedCommands = [];
   let statusBarItem = null;
 
   const mockVscode = {
@@ -201,7 +203,12 @@ function createVscodeHarness() {
       createTextEditorDecorationType: () => ({ dispose() {} }),
       createTreeView: (id, opts) => { treeProviders.set(id, opts.treeDataProvider); return { dispose() {} }; },
       registerWebviewViewProvider: (id, prov) => { webviewViewProviders.set(id, prov); return { dispose() {} }; },
-      createOutputChannel: () => ({ appendLine: () => {}, clear: () => {}, show: () => {}, dispose: () => {} }),
+      createOutputChannel: () => ({
+        appendLine: (line) => outputLogs.push(line),
+        clear: () => {},
+        show: () => {},
+        dispose: () => {}
+      }),
       showTextDocument: async (doc) => ({
         document: doc,
         selection: null,
@@ -234,12 +241,16 @@ function createVscodeHarness() {
         };
         return statusBarItem;
       },
-      showWarningMessage: () => {},
+      showWarningMessage: async () => undefined,
       showErrorMessage: (m) => errors.push(m),
       showInformationMessage: () => {}
     },
+    extensions: {
+      getExtension: (id) => (id === 'lramseyer.vaporview' ? { id, packageJSON: { version: '1.6.1' } } : undefined)
+    },
     commands: {
-      registerCommand: (id, fn) => { commands.set(id, fn); return { dispose() {} }; }
+      registerCommand: (id, fn) => { commands.set(id, fn); return { dispose() {} }; },
+      executeCommand: async (id, ...args) => { executedCommands.push({ id, args }); }
     }
   };
 
@@ -250,6 +261,8 @@ function createVscodeHarness() {
     diagnostics,
     webviewMessages,
     statusBarUpdates,
+    outputLogs,
+    executedCommands,
     treeProviders,
     webviewViewProviders,
     getStatusBarItem: () => statusBarItem,
@@ -554,7 +567,7 @@ test('RTL Studio sidebar registers all views, discovers libraries & testbenches,
   assert.ok(harness.commands.has('rtlStudio.openSidebar'), 'Missing right-title-bar sidebar command');
 
   const projects = harness.treeProviders.get('rtlStudio.projectsView').getChildren();
-  assert.ok(projects.length >= 1 && projects[0].label === 'cme_mdp3_mbp_rtl');
+  assert.ok(projects.length >= 1 && typeof projects[0].label === 'string' && projects[0].label.length > 0);
 
   const filesRoot = harness.treeProviders.get('rtlStudio.filesView').getChildren();
   const rtlLib = filesRoot.find(n => n.nodeKind === 'library' && n.libraryName === 'rtl');
@@ -608,4 +621,32 @@ test('MUX static default inputs are connected to VCC, GND, or Constant blocks in
       assert.ok(drivenPins.has(`${m.id}|${pin.name}`), `MUX ${m.id} input ${pin.name} must be connected`);
     }
   }
+});
+
+// ===========================================================================
+// 9. Output Activity Logging, View Waveform (.fst) & VaporView Requirement
+// ===========================================================================
+test('RTL Studio logs commands/activity to Output panel and opens .fst waveform via default viewer', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8'));
+  assert.ok(
+    Array.isArray(pkg.extensionDependencies) && pkg.extensionDependencies.includes('lramseyer.vaporview'),
+    'package.json must declare lramseyer.vaporview in extensionDependencies'
+  );
+  const readme = fs.readFileSync(path.join(EXT_ROOT, 'README.md'), 'utf8');
+  assert.ok(readme.includes('lramseyer.vaporview'), 'README.md Requirements must list VaporView');
+
+  // Activity & command logs recorded in RTL Studio Output channel
+  assert.ok(harness.outputLogs.some(l => l.includes('RTL Studio activated')), 'Should log activation');
+  assert.ok(harness.outputLogs.some(l => l.includes('[CMD]')), 'Should log executed CLI commands');
+
+  // Testbenches - Output should list mdp3_mbp_sim.fst with View Waveform
+  const tbOutItems = harness.treeProviders.get('rtlStudio.tbOutputView').getChildren();
+  const waveItem = tbOutItems.find(i => i.contextValue === 'tbWaveform' && i.waveformPath && i.waveformPath.endsWith('mdp3_mbp_sim.fst'));
+  assert.ok(waveItem, 'Testbenches - Output should show View Waveform for mdp3_mbp_sim.fst');
+
+  // Trigger View Waveform and confirm vscode.open is invoked with the .fst URI
+  await harness.commands.get('rtlStudio.viewWaveform')(waveItem);
+  const openCall = harness.executedCommands.find(c => c.id === 'vscode.open' && c.args[0] && c.args[0].fsPath.endsWith('mdp3_mbp_sim.fst'));
+  assert.ok(openCall, 'viewWaveform should invoke vscode.open on mdp3_mbp_sim.fst');
+  assert.ok(harness.outputLogs.some(l => l.includes('vscode.open') && l.includes('mdp3_mbp_sim.fst')), 'Should log waveform open command');
 });

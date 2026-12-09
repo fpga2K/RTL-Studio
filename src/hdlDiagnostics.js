@@ -17,6 +17,7 @@ class HdlDiagnosticsManager {
     this.getYosysPath = getYosysPath;
     this.onStart = statusCallbacks.onStart || (() => {});
     this.onEnd = statusCallbacks.onEnd || (() => {});
+    this.logger = statusCallbacks.logger || null;
     this.collection = vscode.languages.createDiagnosticCollection('rtlStudioHdl');
     this.timers = new Map();
   }
@@ -73,6 +74,7 @@ class HdlDiagnosticsManager {
     ];
 
     this.onStart(`Compiling ${path.basename(filePath)} with slang…`);
+    if (this.logger) this.logger.cmd(slangPath, args, projectRoot);
 
     execFile(
       slangPath,
@@ -107,9 +109,12 @@ class HdlDiagnosticsManager {
             perFile.get(absFile).push(diag);
           }
 
+          let totalDiags = 0;
           for (const [f, diags] of perFile.entries()) {
+            totalDiags += diags.length;
             this.collection.set(vscode.Uri.file(f), diags);
           }
+          if (this.logger) this.logger.info(`slang lint finished for ${path.basename(filePath)} (${totalDiags} diagnostic${totalDiags === 1 ? '' : 's'})`);
         } finally {
           this.onEnd();
         }
@@ -126,6 +131,7 @@ class HdlDiagnosticsManager {
     const dir = path.dirname(absFile);
 
     this.onStart(`Compiling ${path.basename(filePath)} with ghdl…`);
+    if (this.logger) this.logger.cmd(ghdlPath, ['-s', '--std=08', absFile], dir);
 
     execFile(
       ghdlPath,
@@ -153,6 +159,7 @@ class HdlDiagnosticsManager {
             diags.push(diag);
           }
           this.collection.set(vscode.Uri.file(absFile), diags);
+          if (this.logger) this.logger.info(`ghdl lint finished for ${path.basename(filePath)} (${diags.length} diagnostic${diags.length === 1 ? '' : 's'})`);
         } finally {
           this.onEnd();
         }

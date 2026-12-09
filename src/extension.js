@@ -10,6 +10,7 @@ const { registerHdlLanguageFeatures } = require('./hdlLanguageFeatures');
 const { HdlDiagnosticsManager } = require('./hdlDiagnostics');
 const { HdlHierarchyProvider } = require('./hdlHierarchyView');
 const { RtlProjectManager } = require('./projectManager');
+const { RtlStudioLogger } = require('./logger');
 const {
   ProjectsTreeProvider,
   FilesLibrariesTreeProvider,
@@ -401,7 +402,8 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
       graph = await elaborateModule({
         yosysPath: getYosysPath(),
         targetFile,
-        topModule: modName
+        topModule: modName,
+        logger: activeLogger
       });
       graphCache.set(graph.moduleName, graph);
     } catch (err) {
@@ -465,6 +467,8 @@ function setStatusReady(hdlIndex) {
   }
 }
 
+let activeLogger = null;
+
 function activate(context) {
   const hdlIndex = new HdlProjectIndex();
   const primaryRoot = (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0])
@@ -476,6 +480,13 @@ function activate(context) {
   const outputChannel = typeof vscode.window.createOutputChannel === 'function'
     ? vscode.window.createOutputChannel('RTL Studio')
     : { appendLine: () => {}, clear: () => {}, show: () => {}, dispose: () => {} };
+  const logger = new RtlStudioLogger(outputChannel);
+  activeLogger = logger;
+  logger.info(`RTL Studio activated (workspace: ${primaryRoot || 'none'})`);
+  const activeProj = projectManager.getActiveProject();
+  if (activeProj) {
+    logger.info(`Active project: ${activeProj.name} (${activeProj.libraries.length} libraries, ${(activeProj.sourceFolders || []).length} source folders)`);
+  }
 
   // 1. Create bottom status bar progress indicator immediately
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -512,7 +523,8 @@ function activate(context) {
 
   const diagManager = new HdlDiagnosticsManager(getYosysPath, {
     onStart: (msg) => setStatusBusy(msg),
-    onEnd: () => setStatusReady(hdlIndex)
+    onEnd: () => setStatusReady(hdlIndex),
+    logger
   });
 
   const onOpenSub = vscode.workspace.onDidOpenTextDocument((doc) => {
@@ -566,6 +578,8 @@ function activate(context) {
       }
       hierarchyProvider.refresh();
       testbenchesProvider.refresh();
+      tbOutputProvider.refresh();
+      logger.info(`Indexed ${hdlIndex.fileData.size} HDL files (${hdlIndex.getAllSymbols().length} symbols)`);
     } finally {
       setStatusReady(hdlIndex);
     }
@@ -765,8 +779,10 @@ function activate(context) {
         const args = node.isVhdl
           ? ['-s', '--std=08', node.file]
           : ['--timescale', '1ns/1ps', '--allow-use-before-declare', '--top', tbName, ...allFiles];
+        const runCwd = primaryRoot || path.dirname(node.file);
+        logger.cmd(tool, args, runCwd);
         const res = await new Promise((resolve) => {
-          execFile(tool, args, { cwd: primaryRoot || path.dirname(node.file), timeout: 30000 }, (err, stdout, stderr) => {
+          execFile(tool, args, { cwd: runCwd, timeout: 30000 }, (err, stdout, stderr) => {
             const log = ((stdout || '') + '\n' + (stderr || '')).trim() || 'Clean compile (0 errors, 0 warnings).';
             const errors = (log.match(/\berror:/gi) || []).length;
             const warnings = (log.match(/\bwarning:/gi) || []).length;
@@ -775,20 +791,65 @@ function activate(context) {
         });
         const durationMs = Date.now() - t0;
         projectManager.recordTestbenchResult({ name: tbName, file: node.file, durationMs, ...res });
-        outputChannel.clear();
-        outputChannel.appendLine(`[RTL Studio] Testbench Check: ${tbName} (${res.passed ? 'PASS' : 'FAIL'} in ${durationMs}ms)`);
-        outputChannel.appendLine(res.log);
-        outputChannel.show(true);
+        logger.info(`Testbench check ${tbName}: ${res.passed ? 'PASS' : 'FAIL'} in ${durationMs}ms (${res.errors} errors, ${res.warnings} warnings)`);
+        logger.raw(res.log);
+        logger.show(true);
       } finally {
         setStatusReady(hdlIndex);
       }
     }),
     vscode.commands.registerCommand('rtlStudio.showTbOutput', (res) => {
       if (!res) return;
-      outputChannel.clear();
-      outputChannel.appendLine(`[RTL Studio] ${res.name} — ${res.passed ? 'PASS' : 'FAIL'} (${res.durationMs}ms at ${res.timestamp})`);
-      outputChannel.appendLine(res.log || '');
-      outputChannel.show(true);
+      logger.info(`Showing saved testbench log for ${res.name} (${res.passed ? 'PASS' : 'FAIL'} at ${res.timestamp})`);
+      logger.raw(res.log || '');
+      logger.show(true);
+    }),
+    vscode.commands.registerCommand('rtlStudio.showOutput', () => {
+      logger.show(false);
+    }),
+    vscode.commands.registerCommand('rtlStudio.viewWaveform', async (arg) => {
+      let targetWave = null;
+      if (typeof arg === 'string' && fs.existsSync(arg)) {
+        targetWave = arg;
+      } else if (arg && arg.waveformPath && fs.existsSync(arg.waveformPath)) {
+        targetWave = arg.waveformPath;
+      } else {
+        const waves = projectManager.findWaveformFiles();
+        if (waves.length === 1) {
+          targetWave = waves[0].absPath;
+        } else if (waves.length > 1) {
+          const picked = await vscode.window.showQuickPick(
+            waves.map(w => ({ label: w.name, description: w.relPath, absPath: w.absPath })),
+            { placeHolder: 'Select waveform file (.fst / .vcd / .ghw) to open' }
+          );
+          if (picked) targetWave = picked.absPath;
+        } else {
+          const picked = await vscode.window.showOpenDialog({
+            canSelectFiles: true,
+            canSelectFolders: false,
+            filters: { 'Waveform Files': ['fst', 'vcd', 'ghw'] },
+            openLabel: 'Open Waveform'
+          });
+          if (picked && picked[0]) targetWave = picked[0].fsPath;
+        }
+      }
+      if (!targetWave) {
+        logger.warn('View Waveform cancelled or no .fst/.vcd/.ghw file found.');
+        return;
+      }
+      if (vscode.extensions && typeof vscode.extensions.getExtension === 'function' && !vscode.extensions.getExtension('lramseyer.vaporview')) {
+        logger.warn('VaporView extension (lramseyer.vaporview) is not installed; install it to view .fst waveforms.');
+        vscode.window.showWarningMessage(
+          'VaporView (lramseyer.vaporview) is required to view .fst waveforms in VS Code.',
+          'Install VaporView'
+        ).then((choice) => {
+          if (choice === 'Install VaporView') {
+            vscode.commands.executeCommand('workbench.extensions.search', 'lramseyer.vaporview');
+          }
+        });
+      }
+      logger.cmd('vscode.open', [targetWave], primaryRoot);
+      await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(targetWave));
     }),
     vscode.commands.registerCommand('rtlStudio.exportSettings', async () => {
       const defaultUri = primaryRoot ? vscode.Uri.file(path.join(primaryRoot, 'rtl-studio-settings.json')) : undefined;

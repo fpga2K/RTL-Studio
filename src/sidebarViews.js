@@ -172,6 +172,8 @@ class TasksTreeProvider {
       { label: 'Lint Active Project (slang / ghdl)', cmd: 'rtlStudio.lintProject', icon: 'check-all' },
       { label: 'Re-index HDL Workspace', cmd: 'rtlSchematic.refreshHierarchy', icon: 'refresh' },
       { label: 'Open Active File Schematic', cmd: 'rtlSchematic.openDiagram', icon: 'circuit-board' },
+      { label: 'View Waveform (.fst)', cmd: 'rtlStudio.viewWaveform', icon: 'pulse' },
+      { label: 'Show RTL Studio Output Log', cmd: 'rtlStudio.showOutput', icon: 'output' },
       { label: 'Import filelist.f into Libraries', cmd: 'rtlStudio.importFilelist', icon: 'cloud-download' },
       { label: 'Export Libraries to filelist.f', cmd: 'rtlStudio.exportFilelist', icon: 'cloud-upload' }
     ];
@@ -230,13 +232,31 @@ class TestbenchOutputTreeProvider {
   refresh() { this._onDidChangeTreeData.fire(); }
   getTreeItem(el) { return el; }
   getChildren() {
-    if (this.pm.tbResults.length === 0) {
-      const empty = new vscode.TreeItem('No testbench runs yet', vscode.TreeItemCollapsibleState.None);
-      empty.description = 'Click ▶ on a testbench';
-      empty.iconPath = new vscode.ThemeIcon('info');
-      return [empty];
+    const items = [];
+
+    // 1. Discovered waveform files (.fst prioritized) with direct View Waveform action
+    const waves = this.pm.findWaveformFiles();
+    for (const w of waves) {
+      const sizeStr = w.size >= 1024 * 1024
+        ? `${(w.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(w.size / 1024))} KB`;
+      const wItem = new vscode.TreeItem(`View Waveform: ${w.name}`, vscode.TreeItemCollapsibleState.None);
+      wItem.description = sizeStr;
+      wItem.tooltip = `Open ${w.relPath} in VS Code waveform viewer (VaporView)`;
+      wItem.iconPath = new vscode.ThemeIcon('pulse', new vscode.ThemeColor('charts.blue'));
+      wItem.contextValue = 'tbWaveform';
+      wItem.waveformPath = w.absPath;
+      wItem.command = {
+        command: 'rtlStudio.viewWaveform',
+        title: 'View Waveform',
+        arguments: [w.absPath]
+      };
+      items.push(wItem);
     }
-    return this.pm.tbResults.map((r, idx) => {
+
+    // 2. Testbench compile/run history
+    for (let idx = 0; idx < this.pm.tbResults.length; idx++) {
+      const r = this.pm.tbResults[idx];
       const item = new vscode.TreeItem(r.name, vscode.TreeItemCollapsibleState.None);
       item.description = `${r.passed ? 'PASS' : 'FAIL'} · ${r.durationMs}ms · ${r.timestamp}`;
       item.tooltip = `${r.name}: ${r.errors} errors, ${r.warnings} warnings`;
@@ -244,14 +264,28 @@ class TestbenchOutputTreeProvider {
         r.passed ? 'pass' : 'error',
         new vscode.ThemeColor(r.passed ? 'charts.green' : 'charts.red')
       );
+      item.contextValue = 'tbResult';
       item.resultIndex = idx;
       item.command = {
         command: 'rtlStudio.showTbOutput',
         title: 'Show Testbench Log',
         arguments: [r]
       };
-      return item;
-    });
+      items.push(item);
+    }
+
+    if (items.length === 0) {
+      const empty = new vscode.TreeItem('View Waveform (.fst)', vscode.TreeItemCollapsibleState.None);
+      empty.description = 'Select .fst file or run ▶';
+      empty.iconPath = new vscode.ThemeIcon('pulse');
+      empty.contextValue = 'tbWaveform';
+      empty.command = {
+        command: 'rtlStudio.viewWaveform',
+        title: 'View Waveform'
+      };
+      items.push(empty);
+    }
+    return items;
   }
 }
 
@@ -283,6 +317,14 @@ async function verifyToolchainSetup(yosysPath) {
   for (const c of checks) {
     const res = await checkToolVersion(c.path, c.args);
     results.push({ name: c.name, ok: res.ok, version: res.version });
+  }
+  if (vscode.extensions && typeof vscode.extensions.getExtension === 'function') {
+    const vv = vscode.extensions.getExtension('lramseyer.vaporview');
+    results.push({
+      name: 'VaporView (waveforms)',
+      ok: Boolean(vv),
+      version: vv ? `v${(vv.packageJSON && vv.packageJSON.version) || 'installed'}` : 'Install lramseyer.vaporview'
+    });
   }
   return results;
 }

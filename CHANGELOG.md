@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 — Output Activity Logging, Waveform Viewer Integration & Constant VCC/GND Symbols
+- **RTL Studio Output Log:** All executed CLI commands (`yosys`, `slang`, `ghdl`, `dot`) and extension activity (activation, indexing, linting, elaboration, testbench checks, waveform launches) are logged with timestamps to the **RTL Studio** VS Code Output panel.
+- **View Waveform in Testbenches - Output:** Auto-discovers `.fst` (and `.vcd`/`.ghw`) simulation dumps in **Testbenches - Output** with one-click **View Waveform** opening in VS Code's default waveform viewer.
+- **VaporView Requirement:** Declared `lramseyer.vaporview` as an extension dependency in `package.json`, added it to the **Requirements** section of `README.md`, and added VaporView verification to **Verify Setup**.
+- **VCC, GND & Constant Blocks:** Connected static MUX/cell default inputs to electrical VCC (`1'b1`), GND (`1'b0`), and formatted Verilog constant blocks.
+
 ## 0.7.0 — RTL Studio Sidebar (Projects, Sources/Libraries, Testbenches & Configuration)
 - **Dedicated RTL Studio Activity Bar & Right-Title-Bar Menu:** Added an **RTL Studio** sidebar container (accessible from the Activity Bar or the settings icon in the editor's right title bar, and draggable to either left or right sidebar).
 - **Project Settings (RTL Source Folders & Libraries):** Manage projects, add/remove RTL source folders, organize files into named libraries (`rtl`, `tb`, `work`, custom), and import/export `filelist.f` with `.rtl-studio.json` persistence.

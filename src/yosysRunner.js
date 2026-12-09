@@ -339,8 +339,9 @@ function computeDotLandscapeLayout(graph, yosysPath) {
  * Elaborate `topModule` using Yosys `read_slang` and build a clean graph model
  * with blocks, ports, nets, landscape layout, and full source-location metadata.
  */
-function elaborateModule({ yosysPath, targetFile, topModule }) {
+function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
   return new Promise((resolve, reject) => {
+    const t0 = Date.now();
     const { files, projectRoot } = collectProjectFiles(targetFile);
     const modName = topModule || extractModuleName(targetFile);
     const tmpJson = path.join(
@@ -358,6 +359,8 @@ function elaborateModule({ yosysPath, targetFile, topModule }) {
       `write_json ${yosysQuote(tmpJson)}`
     ].join('; ');
 
+    if (logger) logger.cmd(yosysPath, ['-p', `"${yosysScript}"`], projectRoot);
+
     execFile(
       yosysPath,
       ['-p', yosysScript],
@@ -365,8 +368,11 @@ function elaborateModule({ yosysPath, targetFile, topModule }) {
       async (err, stdout, stderr) => {
         if (err) {
           try { fs.unlinkSync(tmpJson); } catch (_) {}
+          if (logger) logger.info(`Yosys synthesis skipped for ${modName}; falling back to slang AST testbench schematic…`);
           // Automatic fallback to standalone slang AST for non-synthesizable testbenches
           try {
+            const slangPath = path.join(path.dirname(yosysPath), 'slang');
+            if (logger) logger.cmd(slangPath, ['--ast-json', '-', '--top', modName, ...files], projectRoot);
             const tbGraph = await elaborateTestbenchWithSlang({
               yosysPath,
               targetFile,
@@ -375,9 +381,11 @@ function elaborateModule({ yosysPath, targetFile, topModule }) {
               projectRoot
             });
             tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath);
+            if (logger) logger.info(`Elaborated testbench ${modName} in ${Date.now() - t0}ms (${tbGraph.blocks.length} blocks, ${tbGraph.nets.length} nets)`);
             return resolve(tbGraph);
           } catch (tbErr) {
             const msg = (stderr || stdout || err.message || '').trim();
+            if (logger) logger.error(`Elaboration failed for ${modName}: ${msg.slice(-400)}`);
             return reject(new Error(`Yosys elaboration failed for ${modName}:\n${msg.slice(-1500)}`));
           }
         }
@@ -386,6 +394,7 @@ function elaborateModule({ yosysPath, targetFile, topModule }) {
         try {
           rawJson = JSON.parse(fs.readFileSync(tmpJson, 'utf8'));
         } catch (readErr) {
+          if (logger) logger.error(`Failed to read Yosys JSON: ${readErr.message}`);
           return reject(new Error(`Failed to read Yosys JSON: ${readErr.message}`));
         } finally {
           try { fs.unlinkSync(tmpJson); } catch (_) {}
@@ -394,8 +403,10 @@ function elaborateModule({ yosysPath, targetFile, topModule }) {
         try {
           const graph = buildGraphModel(rawJson, modName, projectRoot, files);
           graph.layout = await computeDotLandscapeLayout(graph, yosysPath);
+          if (logger) logger.info(`Elaborated RTL ${modName} in ${Date.now() - t0}ms (${graph.blocks.length} blocks, ${graph.nets.length} nets)`);
           resolve(graph);
         } catch (buildErr) {
+          if (logger) logger.error(`Graph build error for ${modName}: ${buildErr.message}`);
           reject(buildErr);
         }
       }

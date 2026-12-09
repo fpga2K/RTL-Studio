@@ -35,11 +35,18 @@ RTL Studio relies on open-source HDL tools from the **YosysHQ OSS CAD Suite** fo
 | Dependency | Version Tested | Purpose |
 | :--- | :--- | :--- |
 | **Visual Studio Code** | `>= 1.80.0` | Extension host |
-| **OSS CAD Suite** | `2026-12-08` (`darwin-arm64`) | Bundled toolchain below |
+| **[VaporView](https://marketplace.visualstudio.com/items?itemName=lramseyer.vaporview)** (`lramseyer.vaporview`) | Latest | Required VS Code extension for viewing `.fst`, `.vcd`, and `.ghw` simulation waveforms from **Testbenches - Output** |
+| **OSS CAD Suite** | `2026-12-08` (`darwin-arm64`) | Bundled HDL synthesis, AST, layout, and linting toolchain below |
 | — `yosys` (with built-in `read_slang`) | `0.71+218` | Synthesizable SystemVerilog/Verilog RTL elaboration |
 | — `slang` | `12.1.0` | Non-synthesizable testbench AST schematics & project-wide SV/Verilog linting |
 | — `dot` (Graphviz) | Bundled in OSS CAD Suite | Landscape (`rankdir=LR`) schematic graph layout |
 | — `ghdl` | `7.0.0-dev` | Real-time VHDL (`--std=08`) syntax and semantic linting |
+
+### Installing VaporView (Waveform Viewer)
+Install via VS Code Extensions Marketplace (`lramseyer.vaporview`) or command line:
+```bash
+code --install-extension lramseyer.vaporview
+```
 
 ### Installing OSS CAD Suite (macOS / Linux / Windows)
 1. Download the latest release for your platform from [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases).

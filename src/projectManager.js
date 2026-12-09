@@ -429,6 +429,53 @@ class RtlProjectManager {
     return entries;
   }
 
+  /**
+   * Discover waveform dump files (.fst prioritized, then .vcd / .ghw) in the workspace,
+   * sorted by most recently modified.
+   */
+  findWaveformFiles(maxDepth = 4) {
+    if (!this.workspaceRoot || !fs.existsSync(this.workspaceRoot)) return [];
+    const WAVE_EXTS = new Set(['.fst', '.vcd', '.ghw']);
+    const found = [];
+    const walk = (dir, depth) => {
+      if (depth > maxDepth) return;
+      let entries;
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+      for (const e of entries) {
+        if (e.isDirectory()) {
+          if (!shouldSkipDir(e.name)) walk(path.join(dir, e.name), depth + 1);
+        } else if (e.isFile()) {
+          const ext = path.extname(e.name).toLowerCase();
+          if (WAVE_EXTS.has(ext)) {
+            const abs = path.join(dir, e.name);
+            let mtimeMs = 0;
+            let size = 0;
+            try {
+              const st = fs.statSync(abs);
+              mtimeMs = st.mtimeMs;
+              size = st.size;
+            } catch (_) {}
+            found.push({
+              name: e.name,
+              ext,
+              relPath: toPosixRel(this.workspaceRoot, abs),
+              absPath: abs,
+              mtimeMs,
+              size
+            });
+          }
+        }
+      }
+    };
+    walk(this.workspaceRoot, 0);
+    return found.sort((a, b) => {
+      const aFst = a.ext === '.fst' ? 0 : 1;
+      const bFst = b.ext === '.fst' ? 0 : 1;
+      if (aFst !== bFst) return aFst - bFst;
+      return b.mtimeMs - a.mtimeMs;
+    });
+  }
+
   recordTestbenchResult(result) {
     this.tbResults.unshift({
       ...result,
