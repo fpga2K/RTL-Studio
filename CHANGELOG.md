@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 — VHDL Schematic Viewer Support (`yosys -m ghdl` + Testbench Fallback)
+- **VHDL RTL Schematics:** Added `yosys -m ghdl` elaboration in `src/yosysRunner.js` with automatic `GHDL_PREFIX` resolution from OSS CAD Suite, dependency-ordered VHDL project file discovery, and case-insensitive module lookup.
+- **Split Entity/Architecture Support:** Updated `extractModuleName()` to parse VHDL `entity <name> is` and `architecture <arch> of <entity> is` (supporting split `.ent.vhd` / `.bhv.vhd` files).
+- **VHDL Testbench Fallback:** Added `src/vhdlTbRunner.js` to render structural/testbench schematics (instantiated DUTs with double-click drill-down into RTL, clock generators, stimulus/monitor processes, and signal nets) when behavioral VHDL testbenches cannot be synthesized.
+- **VHDL CodeLens & Menus:** Enabled `Open Schematic` CodeLens on VHDL entities and updated editor/sidebar menus for `.vhd`/`.vhdl` files.
+
 ## 0.8.1 — Automated Dependency Installer, Home-Directory Defaults & User Guide
 - **Automated Dependency Setup:** Added `scripts/install-deps.sh` (macOS/Linux) and `scripts/install-deps.ps1` (Windows) plus a first-launch toolchain prompt (`src/toolchainInstaller.js`) that detects existing installs or installs OSS CAD Suite into a user-selected directory (defaulting to the user's home directory).
 - **Cross-Platform Default Yosys Path:** Dynamically defaults `rtlSchematic.yosysPath` to `~/oss-cad-suite/bin/yosys` (`/home/<username>/oss-cad-suite/bin/yosys` on Linux, `/Users/<username>/oss-cad-suite/bin/yosys` on macOS).
