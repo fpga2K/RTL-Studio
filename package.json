@@ -2,7 +2,7 @@
   "name": "rtl-studio",
   "displayName": "RTL Studio (HDL IDE + Schematic Viewer)",
   "description": "VHDL-2019, Verilog-2005, and SystemVerilog-2023 syntax highlighting, code navigation, real-time slang/ghdl linting, design hierarchy, and interactive RTL/testbench schematic viewer.",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "publisher": "2siliconai",
   "repository": {
     "type": "git",
@@ -258,6 +258,11 @@
         "command": "rtlStudio.showOutput",
         "title": "Show RTL Studio Output Log",
         "icon": "$(output)"
+      },
+      {
+        "command": "rtlStudio.checkForUpdates",
+        "title": "RTL Studio: Check for Updates (GitHub)",
+        "icon": "$(cloud-download)"
       }
     ],
     "menus": {
