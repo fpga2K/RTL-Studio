@@ -62,6 +62,7 @@ VSIX_MANIFEST = f"""<?xml version="1.0" encoding="utf-8"?>
 INCLUDE_FILES = [
     "package.json",
     "README.md",
+    "USER_GUIDE.md",
     "CHANGELOG.md",
     "LICENSE",
     "language-configuration-sv.json",
