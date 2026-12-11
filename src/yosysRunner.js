@@ -438,102 +438,125 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
     );
 
     const fileArgs = files.map(yosysQuote).join(' ');
-    let yosysArgs;
-    let execOpts = { cwd: projectRoot, maxBuffer: 64 * 1024 * 1024 };
+    const execOpts = { cwd: projectRoot, maxBuffer: 64 * 1024 * 1024 };
 
-    if (vhdlMode) {
-      const yosysScript = [
-        `ghdl --std=08 --no-formal ${fileArgs} -e ${yosysQuote(modName)}`,
-        `hierarchy -check`,
-        `proc`,
-        `opt_clean`,
-        `write_json ${yosysQuote(tmpJson)}`
-      ].join('; ');
-      yosysArgs = ['-m', 'ghdl', '-p', yosysScript];
-      execOpts.env = buildGhdlEnv(yosysPath);
-      if (logger) logger.cmd(yosysPath, ['-m', 'ghdl', '-p', `"${yosysScript}"`], projectRoot);
-    } else {
-      const yosysScript = [
-        `read_slang --keep-hierarchy --allow-toplevel-iface-ports --ignore-timing --ignore-initial --ignore-assertions --top ${yosysQuote(modName)} ${fileArgs}`,
-        `hierarchy -top ${yosysQuote(modName)}`,
-        `proc`,
-        `opt_clean`,
-        `blackbox ${yosysQuote(modName)} %n`,
-        `write_json ${yosysQuote(tmpJson)}`
-      ].join('; ');
-      yosysArgs = ['-p', yosysScript];
-      if (logger) logger.cmd(yosysPath, ['-p', `"${yosysScript}"`], projectRoot);
-    }
+    const runYosys = (args, opts) => new Promise((res) => {
+      execFile(yosysPath, args, opts, (err, stdout, stderr) => res({ err, stdout, stderr }));
+    });
 
-    execFile(
-      yosysPath,
-      yosysArgs,
-      execOpts,
-      async (err, stdout, stderr) => {
-        if (err) {
-          try { fs.unlinkSync(tmpJson); } catch (_) {}
-          if (vhdlMode) {
-            if (logger) logger.info(`Yosys+GHDL synthesis skipped for ${modName}; falling back to VHDL structural/testbench schematic…`);
-            try {
-              const tbGraph = elaborateVhdlTestbench({
-                targetFile,
-                topModule: modName,
-                files,
-                projectRoot
-              });
-              tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath);
-              if (logger) logger.info(`Elaborated VHDL testbench ${modName} in ${Date.now() - t0}ms (${tbGraph.blocks.length} blocks, ${tbGraph.nets.length} nets)`);
-              return resolve(tbGraph);
-            } catch (tbErr) {
-              const msg = (stderr || stdout || err.message || '').trim();
-              if (logger) logger.error(`VHDL elaboration failed for ${modName}: ${msg.slice(-400)}`);
-              return reject(new Error(`Yosys+GHDL elaboration failed for ${modName}:\n${msg.slice(-1500)}`));
-            }
-          }
+    (async () => {
+      let result;
+      if (vhdlMode) {
+        const yosysScript = [
+          `ghdl --std=08 --no-formal ${fileArgs} -e ${yosysQuote(modName)}`,
+          `hierarchy -check`,
+          `proc`,
+          `opt_clean`,
+          `write_json ${yosysQuote(tmpJson)}`
+        ].join('; ');
+        execOpts.env = buildGhdlEnv(yosysPath);
+        if (logger) logger.cmd(yosysPath, ['-m', 'ghdl', '-p', `"${yosysScript}"`], projectRoot);
+        result = await runYosys(['-m', 'ghdl', '-p', yosysScript], execOpts);
+      } else {
+        const slangScript = [
+          `read_slang --keep-hierarchy --allow-toplevel-iface-ports --ignore-timing --ignore-initial --ignore-assertions --top ${yosysQuote(modName)} ${fileArgs}`,
+          `hierarchy -top ${yosysQuote(modName)}`,
+          `proc`,
+          `opt_clean`,
+          `blackbox ${yosysQuote(modName)} %n`,
+          `write_json ${yosysQuote(tmpJson)}`
+        ].join('; ');
 
-          if (logger) logger.info(`Yosys synthesis skipped for ${modName}; falling back to slang AST testbench schematic…`);
-          // Automatic fallback to standalone slang AST for non-synthesizable SV/Verilog testbenches
+        if (logger) logger.cmd(yosysPath, ['-p', `"${slangScript}"`], projectRoot);
+        result = await runYosys(['-p', slangScript], execOpts);
+
+        // On Linux / some OSS CAD Suite builds, read_slang is a loadable plugin (-m slang)
+        if (result.err && /No such command:\s*read_slang/i.test((result.stderr || '') + (result.stdout || ''))) {
+          if (logger) logger.info('read_slang not built-in; retrying with yosys -m slang…');
+          if (logger) logger.cmd(yosysPath, ['-m', 'slang', '-p', `"${slangScript}"`], projectRoot);
+          result = await runYosys(['-m', 'slang', '-p', slangScript], execOpts);
+        }
+
+        // If slang plugin is not installed in this Yosys build, fall back to built-in read_verilog -sv
+        if (result.err && /No such command:\s*read_slang|Can't load module/i.test((result.stderr || '') + (result.stdout || ''))) {
+          const verilogScript = [
+            `read_verilog -sv ${fileArgs}`,
+            `hierarchy -check -top ${yosysQuote(modName)}`,
+            `proc`,
+            `opt_clean`,
+            `blackbox ${yosysQuote(modName)} %n`,
+            `write_json ${yosysQuote(tmpJson)}`
+          ].join('; ');
+          if (logger) logger.info('yosys slang plugin unavailable; falling back to read_verilog -sv…');
+          if (logger) logger.cmd(yosysPath, ['-p', `"${verilogScript}"`], projectRoot);
+          result = await runYosys(['-p', verilogScript], execOpts);
+        }
+      }
+
+      const { err, stdout, stderr } = result;
+      if (err) {
+        try { fs.unlinkSync(tmpJson); } catch (_) {}
+        if (vhdlMode) {
+          if (logger) logger.info(`Yosys+GHDL synthesis skipped for ${modName}; falling back to VHDL structural/testbench schematic…`);
           try {
-            const slangPath = path.join(path.dirname(yosysPath), 'slang');
-            if (logger) logger.cmd(slangPath, ['--ast-json', '-', '--top', modName, ...files], projectRoot);
-            const tbGraph = await elaborateTestbenchWithSlang({
-              yosysPath,
+            const tbGraph = elaborateVhdlTestbench({
               targetFile,
               topModule: modName,
               files,
               projectRoot
             });
             tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath);
-            if (logger) logger.info(`Elaborated testbench ${modName} in ${Date.now() - t0}ms (${tbGraph.blocks.length} blocks, ${tbGraph.nets.length} nets)`);
+            if (logger) logger.info(`Elaborated VHDL testbench ${modName} in ${Date.now() - t0}ms (${tbGraph.blocks.length} blocks, ${tbGraph.nets.length} nets)`);
             return resolve(tbGraph);
           } catch (tbErr) {
             const msg = (stderr || stdout || err.message || '').trim();
-            if (logger) logger.error(`Elaboration failed for ${modName}: ${msg.slice(-400)}`);
-            return reject(new Error(`Yosys elaboration failed for ${modName}:\n${msg.slice(-1500)}`));
+            if (logger) logger.error(`VHDL elaboration failed for ${modName}: ${msg.slice(-400)}`);
+            return reject(new Error(`Yosys+GHDL elaboration failed for ${modName}:\n${msg.slice(-1500)}`));
           }
         }
 
-        let rawJson;
+        if (logger) logger.info(`Yosys synthesis skipped for ${modName}; falling back to slang AST testbench schematic…`);
+        // Automatic fallback to standalone slang AST for non-synthesizable SV/Verilog testbenches
         try {
-          rawJson = JSON.parse(fs.readFileSync(tmpJson, 'utf8'));
-        } catch (readErr) {
-          if (logger) logger.error(`Failed to read Yosys JSON: ${readErr.message}`);
-          return reject(new Error(`Failed to read Yosys JSON: ${readErr.message}`));
-        } finally {
-          try { fs.unlinkSync(tmpJson); } catch (_) {}
-        }
-
-        try {
-          const graph = buildGraphModel(rawJson, modName, projectRoot, files);
-          graph.layout = await computeDotLandscapeLayout(graph, yosysPath);
-          if (logger) logger.info(`Elaborated RTL ${graph.moduleName} in ${Date.now() - t0}ms (${graph.blocks.length} blocks, ${graph.nets.length} nets)`);
-          resolve(graph);
-        } catch (buildErr) {
-          if (logger) logger.error(`Graph build error for ${modName}: ${buildErr.message}`);
-          reject(buildErr);
+          const slangPath = path.join(path.dirname(yosysPath), 'slang');
+          if (logger) logger.cmd(slangPath, ['--ast-json', '-', '--top', modName, ...files], projectRoot);
+          const tbGraph = await elaborateTestbenchWithSlang({
+            yosysPath,
+            targetFile,
+            topModule: modName,
+            files,
+            projectRoot
+          });
+          tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath);
+          if (logger) logger.info(`Elaborated testbench ${modName} in ${Date.now() - t0}ms (${tbGraph.blocks.length} blocks, ${tbGraph.nets.length} nets)`);
+          return resolve(tbGraph);
+        } catch (tbErr) {
+          const msg = (stderr || stdout || err.message || '').trim();
+          if (logger) logger.error(`Elaboration failed for ${modName}: ${msg.slice(-400)}`);
+          return reject(new Error(`Yosys elaboration failed for ${modName}:\n${msg.slice(-1500)}`));
         }
       }
-    );
+
+      let rawJson;
+      try {
+        rawJson = JSON.parse(fs.readFileSync(tmpJson, 'utf8'));
+      } catch (readErr) {
+        if (logger) logger.error(`Failed to read Yosys JSON: ${readErr.message}`);
+        return reject(new Error(`Failed to read Yosys JSON: ${readErr.message}`));
+      } finally {
+        try { fs.unlinkSync(tmpJson); } catch (_) {}
+      }
+
+      try {
+        const graph = buildGraphModel(rawJson, modName, projectRoot, files);
+        graph.layout = await computeDotLandscapeLayout(graph, yosysPath);
+        if (logger) logger.info(`Elaborated RTL ${graph.moduleName} in ${Date.now() - t0}ms (${graph.blocks.length} blocks, ${graph.nets.length} nets)`);
+        resolve(graph);
+      } catch (buildErr) {
+        if (logger) logger.error(`Graph build error for ${modName}: ${buildErr.message}`);
+        reject(buildErr);
+      }
+    })();
   });
 }
 

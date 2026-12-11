@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.4 — Hierarchy Top-Level Selection, Search & Yosys `-m slang` Fallback
+- **Hierarchy Top-Level Selection:** Added a checkmark (`$(check)`) button on Hierarchy items (`rtlSchematic.setHierarchyTop`) to select and persist the project's top-level module/entity in `.rtl-studio.json`, automatically hiding all other top levels once selected (with a **Show All Top Levels** button to clear).
+- **Hierarchy Search:** Added a **Search Top-Level Module/Entity** button (`$(search)`, `rtlSchematic.searchHierarchy`) in the Hierarchy title bar to search across all indexed modules/entities and select a top level directly.
+- **Hierarchy Menu Cleanup:** Removed the schematic view icon from Hierarchy view items (keeping it in the editor title bar, CodeLens, Files & Libraries, and Testbenches).
+- **Yosys `read_slang` Compatibility Fix:** Automatically retries with `yosys -m slang` (and falls back to built-in `read_verilog -sv` before standalone `slang --ast-json`) on Yosys builds where `read_slang` is a loadable plugin rather than built-in.
+
 ## 0.8.3 — Built-In GitHub Auto-Updater & GHDL VHDL Prerequisite Verification
 - **GitHub Self-Updater (`src/autoUpdater.js`):** Automatically checks GitHub Releases (and `main/package.json` fallback) once every 24 hours on startup—or on demand via **Check for Updates (GitHub)** in the Configuration sidebar—and installs the latest `.vsix` directly into VS Code with a reload prompt.
 - **Automated GitHub Release Workflow (`.github/workflows/release.yml`):** Automatically builds and attaches `rtl-studio-<version>.vsix` to a GitHub Release whenever `package.json` is bumped on `main`.

@@ -181,6 +181,20 @@ class RtlProjectManager {
     return this.projects.find(p => p.name === this.activeProjectName) || this.projects[0] || null;
   }
 
+  getTopModule() {
+    const proj = this.getActiveProject();
+    return (proj && proj.topModule) || '';
+  }
+
+  setTopModule(moduleName, filePath = '') {
+    const proj = this.getActiveProject();
+    if (!proj) return;
+    proj.topModule = (moduleName || '').trim();
+    proj.topFile = filePath ? toPosixRel(this.workspaceRoot, filePath) : '';
+    this.save();
+    this._emit();
+  }
+
   addProject(name, type = 'Generic Project') {
     const clean = (name || '').trim();
     if (!clean) return null;

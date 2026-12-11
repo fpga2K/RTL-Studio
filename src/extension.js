@@ -503,7 +503,8 @@ function activate(context) {
 
   const projectsProvider = new ProjectsTreeProvider(projectManager);
   const filesProvider = new FilesLibrariesTreeProvider(projectManager);
-  const hierarchyProvider = new HdlHierarchyProvider(hdlIndex);
+  const hierarchyProvider = new HdlHierarchyProvider(hdlIndex, projectManager);
+  projectManager.onDidChange(() => hierarchyProvider.refresh());
   const watchersProvider = new WatchersTreeProvider(projectManager);
   const tasksProvider = new TasksTreeProvider();
   const testbenchesProvider = new TestbenchesTreeProvider(projectManager, hdlIndex);
@@ -590,6 +591,72 @@ function activate(context) {
 
   const refreshHierCmd = vscode.commands.registerCommand('rtlSchematic.refreshHierarchy', async () => {
     await runBackgroundIndex();
+  });
+
+  const setHierTopCmd = vscode.commands.registerCommand('rtlSchematic.setHierarchyTop', (node) => {
+    if (!node || !node.moduleType) return;
+    const currentTop = hierarchyProvider.getTopModule();
+    if (currentTop && currentTop.toLowerCase() === node.moduleType.toLowerCase()) {
+      hierarchyProvider.clearTopModule();
+      logger.info('Cleared project top-level selection; showing all top-level modules/entities.');
+      vscode.window.showInformationMessage('Cleared project top-level selection (showing all top levels).');
+    } else {
+      hierarchyProvider.setTopModule(node.moduleType, node.file || '');
+      logger.info(`Selected project top-level: ${node.moduleType} (${node.file || ''})`);
+      vscode.window.showInformationMessage(`Selected '${node.moduleType}' as project top level.`);
+    }
+  });
+
+  const clearHierTopCmd = vscode.commands.registerCommand('rtlSchematic.clearHierarchyTop', () => {
+    hierarchyProvider.clearTopModule();
+    logger.info('Showing all top-level modules/entities in Hierarchy view.');
+  });
+
+  const searchHierCmd = vscode.commands.registerCommand('rtlSchematic.searchHierarchy', async () => {
+    const units = hierarchyProvider.getSearchableUnits();
+    if (units.length === 0) {
+      vscode.window.showInformationMessage('No HDL modules or entities indexed yet.');
+      return;
+    }
+    const currentTop = hierarchyProvider.getTopModule();
+    const items = [];
+    if (currentTop || hierarchyProvider.getSearchQuery()) {
+      items.push({
+        label: '$(list-tree) Show All Top Levels',
+        description: currentTop ? `Clear selected top (${currentTop})` : 'Clear search filter',
+        action: 'clear'
+      });
+    }
+    // Sort natural top-level roots first, then remaining units alphabetically
+    units.sort((a, b) => (a.isRoot === b.isRoot ? a.name.localeCompare(b.name) : (a.isRoot ? -1 : 1)));
+    for (const u of units) {
+      const isTop = currentTop && currentTop.toLowerCase() === u.name.toLowerCase();
+      items.push({
+        label: `${isTop ? '$(pass-filled) ' : '$(symbol-module) '}${u.name}`,
+        description: `${u.kind}${u.isRoot ? ' · top-level' : ''}${isTop ? ' · selected' : ''}`,
+        detail: u.file ? vscode.workspace.asRelativePath(u.file) : '',
+        unit: u
+      });
+    }
+    const picked = await vscode.window.showQuickPick(items, {
+      placeHolder: 'Search top-level module or entity name to select for the project…',
+      matchOnDescription: true,
+      matchOnDetail: true
+    });
+    if (!picked) return;
+    if (picked.action === 'clear') {
+      hierarchyProvider.clearTopModule();
+      return;
+    }
+    if (picked.unit) {
+      hierarchyProvider.setTopModule(picked.unit.name, picked.unit.file);
+      logger.info(`Selected project top-level via search: ${picked.unit.name}`);
+      if (picked.unit.file && fs.existsSync(picked.unit.file)) {
+        await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(picked.unit.file), {
+          selection: new vscode.Range(picked.unit.line || 0, 0, picked.unit.line || 0, 0)
+        });
+      }
+    }
   });
 
   const openHierSchematicCmd = vscode.commands.registerCommand('rtlSchematic.openHierarchyItemSchematic', async (node) => {
@@ -908,6 +975,9 @@ function activate(context) {
     openCmd,
     viewInDiagramCmd,
     refreshHierCmd,
+    setHierTopCmd,
+    clearHierTopCmd,
+    searchHierCmd,
     openHierSchematicCmd,
     projectsView,
     filesView,

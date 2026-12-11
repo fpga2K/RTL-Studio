@@ -1,23 +1,36 @@
 'use strict';
 
+const path = require('path');
 const vscode = require('vscode');
 
 class HierarchyNode extends vscode.TreeItem {
-  constructor(label, moduleType, file, line, hasChildren, isVhdl) {
+  constructor(label, moduleType, file, line, hasChildren, isVhdl, isSelectedTop = false) {
     super(
       label,
       hasChildren
-        ? vscode.TreeItemCollapsibleState.Collapsed
+        ? (isSelectedTop
+            ? vscode.TreeItemCollapsibleState.Expanded
+            : vscode.TreeItemCollapsibleState.Collapsed)
         : vscode.TreeItemCollapsibleState.None
     );
     this.moduleType = moduleType;
     this.file = file;
     this.line = line;
     this.isVhdl = isVhdl;
-    this.description = label === moduleType ? '' : `: ${moduleType}`;
-    this.tooltip = `${label} (${moduleType}) — ${file || 'external'}:${(line || 0) + 1}`;
-    this.iconPath = new vscode.ThemeIcon(hasChildren ? 'symbol-module' : 'symbol-class');
-    this.contextValue = isVhdl ? 'vhdlUnit' : 'svUnit';
+    this.isSelectedTop = isSelectedTop;
+
+    const baseDesc = label === moduleType ? '' : `: ${moduleType}`;
+    this.description = isSelectedTop
+      ? (baseDesc ? `${baseDesc} (Top)` : '(Top)')
+      : baseDesc;
+    this.tooltip = `${label} (${moduleType})${isSelectedTop ? ' [Selected Project Top]' : ''} — ${file || 'external'}:${(line || 0) + 1}`;
+    this.iconPath = isSelectedTop
+      ? new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('charts.green'))
+      : new vscode.ThemeIcon(hasChildren ? 'symbol-module' : 'symbol-class');
+    this.contextValue = isSelectedTop
+      ? 'selectedTopUnit'
+      : (isVhdl ? 'vhdlUnit' : 'svUnit');
+
     if (file) {
       this.command = {
         command: 'vscode.open',
@@ -32,14 +45,74 @@ class HierarchyNode extends vscode.TreeItem {
 }
 
 class HdlHierarchyProvider {
-  constructor(index) {
+  constructor(index, projectManager = null) {
     this.index = index;
+    this.projectManager = projectManager;
+    this._localTopModule = '';
+    this.searchQuery = '';
     this._onDidChangeTreeData = new vscode.EventEmitter();
     this.onDidChangeTreeData = this._onDidChangeTreeData.event;
   }
 
   refresh() {
     this._onDidChangeTreeData.fire();
+  }
+
+  getTopModule() {
+    if (this.projectManager && typeof this.projectManager.getTopModule === 'function') {
+      return this.projectManager.getTopModule() || '';
+    }
+    return this._localTopModule;
+  }
+
+  setTopModule(moduleName, filePath = '') {
+    const clean = (moduleName || '').trim();
+    this._localTopModule = clean;
+    this.searchQuery = '';
+    if (this.projectManager && typeof this.projectManager.setTopModule === 'function') {
+      this.projectManager.setTopModule(clean, filePath);
+    }
+    this.refresh();
+  }
+
+  clearTopModule() {
+    this._localTopModule = '';
+    this.searchQuery = '';
+    if (this.projectManager && typeof this.projectManager.setTopModule === 'function') {
+      this.projectManager.setTopModule('', '');
+    }
+    this.refresh();
+  }
+
+  setSearchQuery(query) {
+    this.searchQuery = (query || '').trim();
+    this.refresh();
+  }
+
+  getSearchQuery() {
+    return this.searchQuery;
+  }
+
+  /**
+   * Return all indexed modules/entities with a flag indicating whether each is a natural root.
+   */
+  getSearchableUnits() {
+    const allSyms = this.index.getAllSymbols();
+    const designUnits = allSyms.filter(s => s.kind === 'module' || s.kind === 'entity');
+    const insts = this.index.getAllInstantiations();
+    const instantiatedTypes = new Set();
+    for (const inst of insts) {
+      instantiatedTypes.add(inst.childType);
+      instantiatedTypes.add(inst.childType.toLowerCase());
+    }
+    return designUnits.map(u => ({
+      name: u.name,
+      kind: u.kind,
+      file: u.file,
+      line: u.line,
+      isVhdl: u.isVhdl,
+      isRoot: !instantiatedTypes.has(u.name) && !instantiatedTypes.has(u.name.toLowerCase())
+    }));
   }
 
   getTreeItem(element) {
@@ -68,18 +141,56 @@ class HdlHierarchyProvider {
       instantiatedTypes.add(inst.childType.toLowerCase());
     }
 
+    const hasSubmodules = (unitName) => {
+      const kids = (childrenOf.get(unitName) || []).filter(k =>
+        unitByName.has(k.childType) || unitByName.has(k.childType.toLowerCase())
+      );
+      return kids.length > 0;
+    };
+
     if (!element) {
-      // Top-level roots: design units not instantiated by any other unit (plus fallback all units)
+      const selectedTop = this.getTopModule();
+      if (selectedTop) {
+        const matched = designUnits.find(
+          u => u.name === selectedTop || u.name.toLowerCase() === selectedTop.toLowerCase()
+        );
+        if (matched) {
+          return [
+            new HierarchyNode(
+              matched.name,
+              matched.name,
+              matched.file,
+              matched.line,
+              hasSubmodules(matched.name),
+              matched.isVhdl,
+              true
+            )
+          ];
+        }
+      }
+
       let roots = designUnits.filter(
         u => !instantiatedTypes.has(u.name) && !instantiatedTypes.has(u.name.toLowerCase())
       );
       if (roots.length === 0) roots = designUnits;
-      return roots.map(u => {
-        const kids = (childrenOf.get(u.name) || []).filter(k =>
-          unitByName.has(k.childType) || unitByName.has(k.childType.toLowerCase())
+
+      if (this.searchQuery) {
+        const q = this.searchQuery.toLowerCase();
+        const filtered = designUnits.filter(
+          u => u.name.toLowerCase().includes(q) || path.basename(u.file || '').toLowerCase().includes(q)
         );
-        return new HierarchyNode(u.name, u.name, u.file, u.line, kids.length > 0, u.isVhdl);
-      });
+        roots = filtered;
+      }
+
+      return roots.map(u => new HierarchyNode(
+        u.name,
+        u.name,
+        u.file,
+        u.line,
+        hasSubmodules(u.name),
+        u.isVhdl,
+        false
+      ));
     }
 
     const rawKids = childrenOf.get(element.moduleType) || [];
@@ -91,16 +202,14 @@ class HdlHierarchyProvider {
       seen.add(key);
       const def = unitByName.get(k.childType) || unitByName.get(k.childType.toLowerCase());
       if (!def) continue; // skip interface instances in module hierarchy
-      const grandKids = (childrenOf.get(def.name) || []).filter(gk =>
-        unitByName.has(gk.childType) || unitByName.has(gk.childType.toLowerCase())
-      );
       nodes.push(new HierarchyNode(
         k.instName,
         def.name,
         def.file,
         def.line,
-        grandKids.length > 0,
-        def.isVhdl
+        hasSubmodules(def.name),
+        def.isVhdl,
+        false
       ));
     }
     return nodes;
