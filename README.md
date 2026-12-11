@@ -2,6 +2,8 @@
 
 **RTL Studio** brings hardware engineering intelligence and interactive RTL/testbench schematic visualization directly into Visual Studio Code for **SystemVerilog (IEEE 1800-2023)**, **Verilog (IEEE 1364-2005)**, and **VHDL (IEEE 1076-2019)**.
 
+> **Documentation:** See the full **[RTL Studio User Guide](USER_GUIDE.md)** for step-by-step installation, project & library setup, linting, schematic cross-probing, testbench execution, and waveform viewing.
+
 ---
 
 ## Key Features

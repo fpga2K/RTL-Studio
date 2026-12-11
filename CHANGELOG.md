@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 — Automated Dependency Installer, Home-Directory Defaults & User Guide
+- **Automated Dependency Setup:** Added `scripts/install-deps.sh` (macOS/Linux) and `scripts/install-deps.ps1` (Windows) plus a first-launch toolchain prompt (`src/toolchainInstaller.js`) that detects existing installs or installs OSS CAD Suite into a user-selected directory (defaulting to the user's home directory).
+- **Cross-Platform Default Yosys Path:** Dynamically defaults `rtlSchematic.yosysPath` to `~/oss-cad-suite/bin/yosys` (`/home/<username>/oss-cad-suite/bin/yosys` on Linux, `/Users/<username>/oss-cad-suite/bin/yosys` on macOS).
+- **VSIX Naming & Documentation:** Renamed packaged VSIX output to `rtl-studio-<version>.vsix`, added `.vscodeignore`, added `USER_GUIDE.md`, and linked it from `README.md`.
+
 ## 0.8.0 — Output Activity Logging, Waveform Viewer Integration & Constant VCC/GND Symbols
 - **RTL Studio Output Log:** All executed CLI commands (`yosys`, `slang`, `ghdl`, `dot`) and extension activity (activation, indexing, linting, elaboration, testbench checks, waveform launches) are logged with timestamps to the **RTL Studio** VS Code Output panel.
 - **View Waveform in Testbenches - Output:** Auto-discovers `.fst` (and `.vcd`/`.ghw`) simulation dumps in **Testbenches - Output** with one-click **View Waveform** opening in VS Code's default waveform viewer.
