@@ -5,13 +5,29 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { elaborateTestbenchWithSlang } = require('./slangTbRunner');
+const { elaborateVhdlTestbench } = require('./vhdlTbRunner');
+
+const VHDL_EXTS = new Set(['.vhd', '.vhdl', '.vho', '.vht']);
+
+function isVhdlFile(filePath) {
+  return VHDL_EXTS.has(path.extname(filePath || '').toLowerCase());
+}
 
 /**
- * Extract the first `module <name>` declared in an SV/V file.
+ * Extract the top design unit name: `module <name>` for SV/V, or
+ * `entity <name> is` / `architecture <arch> of <name> is` for VHDL.
  */
 function extractModuleName(filePath) {
   try {
     let text = fs.readFileSync(filePath, 'utf8');
+    if (isVhdlFile(filePath)) {
+      text = text.replace(/--.*/g, '');
+      const ent = text.match(/\bentity\s+([A-Za-z_][A-Za-z0-9_]*)\s+is\b/i);
+      if (ent) return ent[1];
+      const arch = text.match(/\barchitecture\s+[A-Za-z_][A-Za-z0-9_]*\s+of\s+([A-Za-z_][A-Za-z0-9_]*)\s+is\b/i);
+      if (arch) return arch[1];
+      return path.basename(filePath).split('.')[0];
+    }
     text = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
     const m = text.match(/\bmodule\s+(?:automatic\s+|static\s+)?([A-Za-z_][A-Za-z0-9_$]*)/);
     if (m) return m[1];
@@ -130,11 +146,36 @@ function measurePort(p) {
   return { w: Math.max(92, Math.ceil(label.length * 6.6 + 28)), h: 22 };
 }
 
+function rankVhdlFile(filePath, absTarget) {
+  const base = path.basename(filePath).toLowerCase();
+  let text = '';
+  try {
+    text = fs.readFileSync(filePath, 'utf8').replace(/--.*/g, '');
+  } catch (_) {}
+  const hasPkgDecl = /\bpackage\s+(?!body\b)[A-Za-z_]/i.test(text);
+  const hasPkgBody = /\bpackage\s+body\s+[A-Za-z_]/i.test(text);
+  const hasEntity = /\bentity\s+[A-Za-z_][A-Za-z0-9_]*\s+is\b/i.test(text);
+  const hasArch = /\barchitecture\s+[A-Za-z_][A-Za-z0-9_]*\s+of\s+/i.test(text);
+  if (hasPkgDecl && !hasPkgBody) return 0;
+  if (base.includes('_pkg') || base.includes('pkg_')) return 1;
+  if (hasPkgBody) return 2;
+  if (hasEntity && !hasArch) return 3;
+  if (path.resolve(filePath) === absTarget) return 5;
+  return 4;
+}
+
+function isLikelyTestbenchFile(filePath) {
+  const b = path.basename(filePath).toLowerCase();
+  return /(^|[_.-])(tb|testbench)([_.-]|$)/.test(b);
+}
+
 /**
- * Discover project files from filelist.f (in file dir or parent dir) or sibling *_pkg.sv / *_if.sv.
+ * Discover project files from filelist.f (in file dir or parent dir) or sibling HDL files.
  */
 function collectProjectFiles(targetFile) {
   const absTarget = path.resolve(targetFile);
+  const targetIsVhdl = isVhdlFile(absTarget);
+  const targetIsTb = isLikelyTestbenchFile(absTarget);
   const dir = path.dirname(absTarget);
   const parentDir = path.dirname(dir);
 
@@ -151,7 +192,9 @@ function collectProjectFiles(targetFile) {
         if (!line || line.startsWith('-') || line.startsWith('+')) continue;
         const resolved = path.resolve(candidateDir, line);
         if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
-          discovered.push(resolved);
+          if (isVhdlFile(resolved) === targetIsVhdl) {
+            discovered.push(resolved);
+          }
         }
       }
       break;
@@ -159,14 +202,36 @@ function collectProjectFiles(targetFile) {
   }
 
   if (discovered.length === 0) {
-    try {
-      const entries = fs.readdirSync(dir).sort();
-      for (const e of entries) {
-        if (e.endsWith('_pkg.sv') || e.endsWith('_if.sv')) {
-          discovered.push(path.join(dir, e));
+    if (targetIsVhdl) {
+      const scanDirs = [dir];
+      for (const sub of ['rtl', 'src', 'vhdl', 'hdl', 'pkg', 'packages']) {
+        const sib = path.join(parentDir, sub);
+        if (sib !== dir && fs.existsSync(sib) && fs.statSync(sib).isDirectory()) {
+          scanDirs.push(sib);
+          projectRoot = parentDir;
         }
       }
-    } catch (_) {}
+      for (const sd of scanDirs) {
+        try {
+          for (const e of fs.readdirSync(sd).sort()) {
+            const full = path.join(sd, e);
+            if (!isVhdlFile(full)) continue;
+            if (!fs.statSync(full).isFile()) continue;
+            if (!targetIsTb && isLikelyTestbenchFile(full) && path.resolve(full) !== absTarget) continue;
+            discovered.push(full);
+          }
+        } catch (_) {}
+      }
+    } else {
+      try {
+        const entries = fs.readdirSync(dir).sort();
+        for (const e of entries) {
+          if (e.endsWith('_pkg.sv') || e.endsWith('_if.sv')) {
+            discovered.push(path.join(dir, e));
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   const seen = new Set();
@@ -177,6 +242,9 @@ function collectProjectFiles(targetFile) {
       seen.add(norm);
       files.push(norm);
     }
+  }
+  if (targetIsVhdl) {
+    files.sort((a, b) => rankVhdlFile(a, absTarget) - rankVhdlFile(b, absTarget) || a.localeCompare(b));
   }
   return { files, projectRoot };
 }
@@ -214,11 +282,30 @@ function isClockOrResetNet(name) {
  * a true landscape left-to-right (rankdir=LR) layout with inputs on the left
  * and outputs on the right.
  */
+function buildGhdlEnv(yosysPath) {
+  const env = { ...process.env };
+  if (yosysPath && (yosysPath.includes(path.sep) || yosysPath.includes('/'))) {
+    const binDir = path.dirname(yosysPath);
+    const sep = process.platform === 'win32' ? ';' : ':';
+    if (!(env.PATH || '').split(sep).includes(binDir)) {
+      env.PATH = env.PATH ? `${binDir}${sep}${env.PATH}` : binDir;
+    }
+    if (!env.GHDL_PREFIX) {
+      const candidatePrefix = path.resolve(binDir, '..', 'lib', 'ghdl');
+      if (fs.existsSync(candidatePrefix)) {
+        env.GHDL_PREFIX = candidatePrefix;
+      }
+    }
+  }
+  return env;
+}
+
 function computeDotLandscapeLayout(graph, yosysPath) {
   return new Promise((resolve) => {
-    const dotPath = path.join(path.dirname(yosysPath), 'dot');
-    if (!fs.existsSync(dotPath)) {
-      return resolve(null);
+    let dotPath = 'dot';
+    if (yosysPath && (yosysPath.includes(path.sep) || yosysPath.includes('/'))) {
+      const siblingDot = path.join(path.dirname(yosysPath), process.platform === 'win32' ? 'dot.exe' : 'dot');
+      if (fs.existsSync(siblingDot)) dotPath = siblingDot;
     }
 
     const idToDotKey = new Map();
@@ -336,12 +423,13 @@ function computeDotLandscapeLayout(graph, yosysPath) {
 }
 
 /**
- * Elaborate `topModule` using Yosys `read_slang` and build a clean graph model
- * with blocks, ports, nets, landscape layout, and full source-location metadata.
+ * Elaborate `topModule` using Yosys `read_slang` (SV/Verilog) or `yosys -m ghdl` (VHDL)
+ * and build a clean graph model with blocks, ports, nets, landscape layout, and source metadata.
  */
 function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
   return new Promise((resolve, reject) => {
     const t0 = Date.now();
+    const vhdlMode = isVhdlFile(targetFile);
     const { files, projectRoot } = collectProjectFiles(targetFile);
     const modName = topModule || extractModuleName(targetFile);
     const tmpJson = path.join(
@@ -350,26 +438,61 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
     );
 
     const fileArgs = files.map(yosysQuote).join(' ');
-    const yosysScript = [
-      `read_slang --keep-hierarchy --allow-toplevel-iface-ports --ignore-timing --ignore-initial --ignore-assertions --top ${yosysQuote(modName)} ${fileArgs}`,
-      `hierarchy -top ${yosysQuote(modName)}`,
-      `proc`,
-      `opt_clean`,
-      `blackbox ${yosysQuote(modName)} %n`,
-      `write_json ${yosysQuote(tmpJson)}`
-    ].join('; ');
+    let yosysArgs;
+    let execOpts = { cwd: projectRoot, maxBuffer: 64 * 1024 * 1024 };
 
-    if (logger) logger.cmd(yosysPath, ['-p', `"${yosysScript}"`], projectRoot);
+    if (vhdlMode) {
+      const yosysScript = [
+        `ghdl --std=08 --no-formal ${fileArgs} -e ${yosysQuote(modName)}`,
+        `hierarchy -check`,
+        `proc`,
+        `opt_clean`,
+        `write_json ${yosysQuote(tmpJson)}`
+      ].join('; ');
+      yosysArgs = ['-m', 'ghdl', '-p', yosysScript];
+      execOpts.env = buildGhdlEnv(yosysPath);
+      if (logger) logger.cmd(yosysPath, ['-m', 'ghdl', '-p', `"${yosysScript}"`], projectRoot);
+    } else {
+      const yosysScript = [
+        `read_slang --keep-hierarchy --allow-toplevel-iface-ports --ignore-timing --ignore-initial --ignore-assertions --top ${yosysQuote(modName)} ${fileArgs}`,
+        `hierarchy -top ${yosysQuote(modName)}`,
+        `proc`,
+        `opt_clean`,
+        `blackbox ${yosysQuote(modName)} %n`,
+        `write_json ${yosysQuote(tmpJson)}`
+      ].join('; ');
+      yosysArgs = ['-p', yosysScript];
+      if (logger) logger.cmd(yosysPath, ['-p', `"${yosysScript}"`], projectRoot);
+    }
 
     execFile(
       yosysPath,
-      ['-p', yosysScript],
-      { cwd: projectRoot, maxBuffer: 64 * 1024 * 1024 },
+      yosysArgs,
+      execOpts,
       async (err, stdout, stderr) => {
         if (err) {
           try { fs.unlinkSync(tmpJson); } catch (_) {}
+          if (vhdlMode) {
+            if (logger) logger.info(`Yosys+GHDL synthesis skipped for ${modName}; falling back to VHDL structural/testbench schematic…`);
+            try {
+              const tbGraph = elaborateVhdlTestbench({
+                targetFile,
+                topModule: modName,
+                files,
+                projectRoot
+              });
+              tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath);
+              if (logger) logger.info(`Elaborated VHDL testbench ${modName} in ${Date.now() - t0}ms (${tbGraph.blocks.length} blocks, ${tbGraph.nets.length} nets)`);
+              return resolve(tbGraph);
+            } catch (tbErr) {
+              const msg = (stderr || stdout || err.message || '').trim();
+              if (logger) logger.error(`VHDL elaboration failed for ${modName}: ${msg.slice(-400)}`);
+              return reject(new Error(`Yosys+GHDL elaboration failed for ${modName}:\n${msg.slice(-1500)}`));
+            }
+          }
+
           if (logger) logger.info(`Yosys synthesis skipped for ${modName}; falling back to slang AST testbench schematic…`);
-          // Automatic fallback to standalone slang AST for non-synthesizable testbenches
+          // Automatic fallback to standalone slang AST for non-synthesizable SV/Verilog testbenches
           try {
             const slangPath = path.join(path.dirname(yosysPath), 'slang');
             if (logger) logger.cmd(slangPath, ['--ast-json', '-', '--top', modName, ...files], projectRoot);
@@ -403,7 +526,7 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
         try {
           const graph = buildGraphModel(rawJson, modName, projectRoot, files);
           graph.layout = await computeDotLandscapeLayout(graph, yosysPath);
-          if (logger) logger.info(`Elaborated RTL ${modName} in ${Date.now() - t0}ms (${graph.blocks.length} blocks, ${graph.nets.length} nets)`);
+          if (logger) logger.info(`Elaborated RTL ${graph.moduleName} in ${Date.now() - t0}ms (${graph.blocks.length} blocks, ${graph.nets.length} nets)`);
           resolve(graph);
         } catch (buildErr) {
           if (logger) logger.error(`Graph build error for ${modName}: ${buildErr.message}`);
@@ -416,14 +539,26 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
 
 function buildGraphModel(yosysJson, topName, projectRoot, projectFiles) {
   const modules = yosysJson.modules || {};
-  const topMod = modules[topName];
+  const modKeys = Object.keys(modules);
+  let actualTopName = topName;
+  let topMod = modules[topName];
   if (!topMod) {
-    throw new Error(`Top module '${topName}' not found in Yosys output.`);
+    const ciKey = modKeys.find(k => k.toLowerCase() === String(topName || '').toLowerCase());
+    if (ciKey) {
+      actualTopName = ciKey;
+      topMod = modules[ciKey];
+    } else if (modKeys.length === 1) {
+      actualTopName = modKeys[0];
+      topMod = modules[modKeys[0]];
+    }
+  }
+  if (!topMod) {
+    throw new Error(`Top module '${topName}' not found in Yosys output (found: ${modKeys.join(', ') || 'none'}).`);
   }
 
   const submodDefSrc = {};
   for (const [mKey, mVal] of Object.entries(modules)) {
-    if (mKey === topName) continue;
+    if (mKey === actualTopName) continue;
     const locs = parseSrcAttr(mVal.attributes && mVal.attributes.src, projectRoot);
     if (locs.length > 0) submodDefSrc[mKey] = locs[0];
   }
@@ -687,7 +822,7 @@ function buildGraphModel(yosysJson, topName, projectRoot, projectFiles) {
   const modSrc = parseSrcAttr(topMod.attributes && topMod.attributes.src, projectRoot);
 
   return {
-    moduleName: topName,
+    moduleName: actualTopName,
     moduleSrc: modSrc[0] || {
       file: path.resolve(projectFiles[projectFiles.length - 1]),
       startLine: 1,
@@ -705,22 +840,26 @@ function buildGraphModel(yosysJson, topName, projectRoot, projectFiles) {
 
 
 /**
- * If a testbench file fails synthesis (e.g., uses $fscanf/initial/delays),
- * detect the primary synthesizable DUT module instantiated by it from project files.
+ * If a testbench file fails synthesis (e.g., uses $fscanf/initial/delays or VHDL wait),
+ * detect the primary synthesizable DUT module/entity instantiated by it from project files.
  */
 function findInstantiatedDut(targetFile) {
   try {
     const { files } = collectProjectFiles(targetFile);
     const absTarget = path.resolve(targetFile);
-    const tbText = fs.readFileSync(absTarget, 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/.*/g, '');
+    const vhdl = isVhdlFile(absTarget);
+    const rawTb = fs.readFileSync(absTarget, 'utf8');
+    const tbText = vhdl
+      ? rawTb.replace(/--.*/g, '')
+      : rawTb.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+    const selfName = extractModuleName(absTarget).toLowerCase();
     const candidates = [];
     for (const f of files) {
       if (path.resolve(f) === absTarget) continue;
       const mod = extractModuleName(f);
-      if (!mod || mod.endsWith('_pkg') || mod.endsWith('_if')) continue;
-      const re = new RegExp('\\b' + mod.replace(/[$]/g, '\\$') + '\\b');
+      if (!mod || mod.toLowerCase() === selfName) continue;
+      if (mod.toLowerCase().endsWith('_pkg') || mod.toLowerCase().endsWith('_if')) continue;
+      const re = new RegExp('\\b' + mod.replace(/[$]/g, '\\$') + '\\b', vhdl ? 'i' : '');
       if (re.test(tbText)) {
         candidates.push({ moduleName: mod, file: f });
       }
@@ -732,6 +871,7 @@ function findInstantiatedDut(targetFile) {
 }
 
 module.exports = {
+  isVhdlFile,
   extractModuleName,
   collectProjectFiles,
   parseSrcAttr,

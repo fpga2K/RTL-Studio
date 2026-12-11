@@ -560,7 +560,7 @@ function registerHdlLanguageFeatures(context, index) {
       for (const s of syms) {
         if (s.kind !== 'module' && s.kind !== 'entity' && s.kind !== 'interface') continue;
         const range = new vscode.Range(s.line, 0, s.line, 0);
-        if (!s.isVhdl && s.kind === 'module') {
+        if (s.kind === 'module' || s.kind === 'entity') {
           lenses.push(new vscode.CodeLens(range, {
             title: '$(circuit-board) Open Schematic',
             command: 'rtlSchematic.openDiagram',

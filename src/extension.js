@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
-const { elaborateModule, extractModuleName, findInstantiatedDut } = require('./yosysRunner');
+const { elaborateModule, extractModuleName, findInstantiatedDut, isVhdlFile } = require('./yosysRunner');
 const { HdlProjectIndex, isHdlFile } = require('./hdlIndex');
 const { registerHdlLanguageFeatures } = require('./hdlLanguageFeatures');
 const { HdlDiagnosticsManager } = require('./hdlDiagnostics');
@@ -398,7 +398,8 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
 
   let graph = mode !== 'reload' ? graphCache.get(modName) : null;
   if (!graph) {
-    currentPanel.webview.postMessage({ type: 'loading', message: `Elaborating ${modName} with read_slang…` });
+    const frontend = isVhdlFile(targetFile) ? 'Yosys + GHDL' : 'Yosys read_slang';
+    currentPanel.webview.postMessage({ type: 'loading', message: `Elaborating ${modName} with ${frontend}…` });
     try {
       graph = await elaborateModule({
         yosysPath: getYosysPath(),
@@ -606,7 +607,7 @@ function activate(context) {
     const editor = vscode.window.activeTextEditor;
     const targetFile = (uri && uri.fsPath) || (editor && editor.document.uri.fsPath);
     if (!targetFile) {
-      vscode.window.showWarningMessage('Open a SystemVerilog/Verilog file first.');
+      vscode.window.showWarningMessage('Open a SystemVerilog/Verilog/VHDL file first.');
       return;
     }
     if (editor && editor.viewColumn) {
@@ -625,7 +626,7 @@ function activate(context) {
   const viewInDiagramCmd = vscode.commands.registerCommand('rtlSchematic.viewInDiagram', async () => {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
-      vscode.window.showWarningMessage('Place the cursor in a SystemVerilog/Verilog file first.');
+      vscode.window.showWarningMessage('Place the cursor in a SystemVerilog/Verilog/VHDL file first.');
       return;
     }
     if (editor.viewColumn) {

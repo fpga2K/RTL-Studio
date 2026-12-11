@@ -728,3 +728,114 @@ test('Dependency installer scripts are valid and startup prompt handles missing 
     harness.mockVscode.window.showInformationMessage = origShowInfo;
   }
 });
+
+// ===========================================================================
+// 11. VHDL Schematic Viewer: Synthesizable RTL (Yosys -m ghdl) & Testbench Fallback
+// ===========================================================================
+test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to structural schematic with DUT drill-down', async () => {
+  const { elaborateModule, extractModuleName } = require('../src/yosysRunner');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl_studio_vhdl_schem_'));
+  const rtlFile = path.join(tmpDir, 'my_mux_reg.vhd');
+  const tbEntFile = path.join(tmpDir, 'parser_cme_tb.ent.vhd');
+  const tbBhvFile = path.join(tmpDir, 'parser_cme_tb.bhv.vhd');
+
+  fs.writeFileSync(rtlFile, [
+    'library ieee;',
+    'use ieee.std_logic_1164.all;',
+    'entity My_Mux_Reg is',
+    '  port (',
+    '    clk   : in  std_logic;',
+    '    rst   : in  std_logic;',
+    '    sel   : in  std_logic;',
+    '    d_in  : in  std_logic_vector(7 downto 0);',
+    '    q_out : out std_logic_vector(7 downto 0)',
+    '  );',
+    'end entity My_Mux_Reg;',
+    'architecture rtl of My_Mux_Reg is',
+    'begin',
+    '  process(clk)',
+    '  begin',
+    '    if rising_edge(clk) then',
+    '      if rst = \'1\' then',
+    '        q_out <= (others => \'0\');',
+    '      elsif sel = \'1\' then',
+    '        q_out <= d_in;',
+    '      end if;',
+    '    end if;',
+    '  end process;',
+    'end architecture rtl;'
+  ].join('\n'), 'utf8');
+
+  fs.writeFileSync(tbEntFile, [
+    'entity parser_cme_tb is',
+    'end entity parser_cme_tb;'
+  ].join('\n'), 'utf8');
+
+  fs.writeFileSync(tbBhvFile, [
+    'library ieee;',
+    'use ieee.std_logic_1164.all;',
+    'architecture bhv of parser_cme_tb is',
+    '  signal clk   : std_logic := \'0\';',
+    '  signal rst   : std_logic := \'1\';',
+    '  signal sel   : std_logic := \'0\';',
+    '  signal d_in  : std_logic_vector(7 downto 0) := (others => \'0\');',
+    '  signal q_out : std_logic_vector(7 downto 0);',
+    'begin',
+    '  u_dut : entity work.My_Mux_Reg',
+    '    port map (',
+    '      clk   => clk,',
+    '      rst   => rst,',
+    '      sel   => sel,',
+    '      d_in  => d_in,',
+    '      q_out => q_out',
+    '    );',
+    '  p_clk : process',
+    '  begin',
+    '    clk <= \'0\'; wait for 5 ns;',
+    '    clk <= \'1\'; wait for 5 ns;',
+    '  end process p_clk;',
+    '  p_stim : process',
+    '  begin',
+    '    rst <= \'1\'; wait for 20 ns;',
+    '    rst <= \'0\'; sel <= \'1\'; d_in <= x"A5"; wait;',
+    '  end process p_stim;',
+    'end architecture bhv;'
+  ].join('\n'), 'utf8');
+
+  try {
+    // 1. Entity extraction works for both entity files and split .bhv.vhd architecture files
+    assert.equal(extractModuleName(rtlFile), 'My_Mux_Reg');
+    assert.equal(extractModuleName(tbBhvFile), 'parser_cme_tb');
+
+    // 2. CodeLens shows Open Schematic on VHDL entity
+    const rtlDoc = makeTextDocument(rtlFile);
+    const lenses = harness.providers.codeLens.p.provideCodeLenses(rtlDoc);
+    assert.ok(lenses.some(l => l.command.title.includes('Open Schematic')), 'VHDL entity should have Open Schematic CodeLens');
+
+    // 3. Synthesizable VHDL RTL elaborates cleanly via Yosys -m ghdl
+    const rtlGraph = await elaborateModule({
+      yosysPath: '/Users/manojv/Documents/oss-cad-suite/bin/yosys',
+      targetFile: rtlFile
+    });
+    assert.equal(rtlGraph.moduleName.toLowerCase(), 'my_mux_reg');
+    assert.equal(rtlGraph.topPorts.length, 5);
+    assert.ok(rtlGraph.blocks.some(b => b.symbolKind === 'dff'), 'VHDL RTL should contain DFF block');
+    assert.ok(rtlGraph.blocks.some(b => b.symbolKind === 'mux'), 'VHDL RTL should contain MUX block');
+    assert.ok(rtlGraph.layout && rtlGraph.layout.width > 0, 'VHDL RTL should have Graphviz landscape layout');
+
+    // 4. Non-synthesizable VHDL testbench (split .bhv.vhd with wait for) falls back cleanly
+    const tbGraph = await elaborateModule({
+      yosysPath: '/Users/manojv/Documents/oss-cad-suite/bin/yosys',
+      targetFile: tbBhvFile
+    });
+    assert.equal(tbGraph.moduleName, 'parser_cme_tb');
+    assert.equal(tbGraph.isTestbench, true);
+    const dutBlk = tbGraph.blocks.find(b => b.name === 'u_dut');
+    assert.ok(dutBlk && dutBlk.isSubmodule, 'VHDL TB should include u_dut submodule');
+    assert.ok(dutBlk.defSrc && dutBlk.defSrc.file === path.resolve(rtlFile), 'u_dut defSrc should link to My_Mux_Reg entity file');
+    assert.ok(tbGraph.blocks.some(b => b.symbolKind === 'tb_block'), 'VHDL TB should include TB process blocks');
+    assert.ok(tbGraph.nets.length >= 4, 'VHDL TB should wire signal nets to DUT');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
