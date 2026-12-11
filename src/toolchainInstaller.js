@@ -1,16 +1,45 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
 const vscode = require('vscode');
+
+const STALE_DEV_DEFAULT = '/Users/manojv/Documents/oss-cad-suite/bin/yosys';
+
+/**
+ * Platform-aware default yosys path in the current user's home directory:
+ *  - Linux:   /home/<username>/oss-cad-suite/bin/yosys
+ *  - macOS:   /Users/<username>/oss-cad-suite/bin/yosys
+ *  - Windows: C:\Users\<username>\oss-cad-suite\bin\yosys.exe
+ */
+function getDefaultYosysPath() {
+  const exe = process.platform === 'win32' ? 'yosys.exe' : 'yosys';
+  return path.join(os.homedir(), 'oss-cad-suite', 'bin', exe);
+}
+
+/**
+ * Normalize a configured rtlSchematic.yosysPath value, replacing empty values
+ * or stale non-existent developer defaults with the current user's home default.
+ */
+function resolveEffectiveYosysPath(configuredPath) {
+  const raw = (configuredPath || '').trim();
+  if (!raw) {
+    return getDefaultYosysPath();
+  }
+  if (raw === STALE_DEV_DEFAULT && !fs.existsSync(raw)) {
+    return getDefaultYosysPath();
+  }
+  return raw;
+}
 
 /**
  * Check whether a yosys binary (either an explicit path or 'yosys' on PATH) is runnable.
  */
 function checkYosysAvailable(yosysPath) {
   return new Promise((resolve) => {
-    const bin = (yosysPath || 'yosys').trim();
+    const bin = (yosysPath || '').trim();
     if (!bin) {
       resolve(false);
       return;
@@ -24,6 +53,33 @@ function checkYosysAvailable(yosysPath) {
       resolve(!err);
     });
   });
+}
+
+/**
+ * Search configured path, user home directory, PATH, and standard locations for an existing OSS CAD Suite install.
+ */
+async function autoDetectExistingYosys(configuredPath) {
+  const exe = process.platform === 'win32' ? 'yosys.exe' : 'yosys';
+  const home = os.homedir();
+  const candidates = [
+    resolveEffectiveYosysPath(configuredPath),
+    getDefaultYosysPath(),
+    exe,
+    path.join(home, 'Documents', 'oss-cad-suite', 'bin', exe),
+    path.join(home, '.rtl-studio', 'oss-cad-suite', 'bin', exe),
+    path.join('/opt', 'oss-cad-suite', 'bin', exe),
+    path.join('/usr', 'local', 'oss-cad-suite', 'bin', exe)
+  ];
+
+  const seen = new Set();
+  for (const cand of candidates) {
+    if (!cand || seen.has(cand)) continue;
+    seen.add(cand);
+    if (await checkYosysAvailable(cand)) {
+      return cand;
+    }
+  }
+  return null;
 }
 
 /**
@@ -55,7 +111,7 @@ function resolveYosysFromUserSelection(selectedPath) {
 }
 
 /**
- * Save rtlSchematic.yosysPath in VS Code configuration.
+ * Save rtlSchematic.yosysPath in VS Code global configuration.
  */
 async function saveYosysPath(yosysPath) {
   const cfg = vscode.workspace.getConfiguration('rtlSchematic');
@@ -66,10 +122,31 @@ async function saveYosysPath(yosysPath) {
 }
 
 /**
+ * Ask the user to select the installation directory (defaulting to their home directory).
+ */
+async function promptInstallDirectory() {
+  const defaultDir = os.homedir();
+  if (typeof vscode.window.showOpenDialog !== 'function') {
+    return defaultDir;
+  }
+  const picked = await vscode.window.showOpenDialog({
+    defaultUri: vscode.Uri.file(defaultDir),
+    canSelectFiles: false,
+    canSelectFolders: true,
+    canSelectMany: false,
+    openLabel: 'Install OSS CAD Suite Here',
+    title: 'Select directory to install OSS CAD Suite (creates oss-cad-suite/ inside)'
+  });
+  if (!picked || !picked[0]) return null;
+  return picked[0].fsPath;
+}
+
+/**
  * Run scripts/install-deps.sh (macOS/Linux) or scripts/install-deps.ps1 (Windows)
+ * into the user's selected directory (defaulting to their home directory),
  * with live progress and Output channel logging, then configure rtlSchematic.yosysPath.
  */
-async function runAutomatedInstaller(context, { logger, onConfigured } = {}) {
+async function runAutomatedInstaller(context, { logger, onConfigured, installDir } = {}) {
   const extRoot = context && context.extensionUri ? context.extensionUri.fsPath : path.resolve(__dirname, '..');
   const isWin = process.platform === 'win32';
   const scriptPath = path.join(extRoot, 'scripts', isWin ? 'install-deps.ps1' : 'install-deps.sh');
@@ -79,26 +156,31 @@ async function runAutomatedInstaller(context, { logger, onConfigured } = {}) {
     return null;
   }
 
+  const targetDir = installDir || (await promptInstallDirectory());
+  if (!targetDir) {
+    if (logger) logger.warn('OSS CAD Suite installation cancelled before selecting directory.');
+    return null;
+  }
+
   const cmd = isWin ? 'powershell' : 'bash';
   const args = isWin
-    ? ['-ExecutionPolicy', 'Bypass', '-File', scriptPath]
-    : [scriptPath];
+    ? ['-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-InstallDir', targetDir]
+    : [scriptPath, targetDir];
 
   if (logger) {
+    logger.info(`Installing OSS CAD Suite into ${targetDir}...`);
     logger.cmd(cmd, args, extRoot);
     logger.show(true);
   }
 
   const runInstall = (progress, token) => new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd: extRoot });
-    let stdoutBuf = '';
-    let stderrBuf = '';
+    let stderrTail = '';
     let discoveredYosys = null;
 
     const handleLines = (chunk, isErr) => {
       const text = chunk.toString();
-      if (isErr) stderrBuf += text;
-      else stdoutBuf += text;
+      if (isErr) stderrTail = (stderrTail + text).slice(-600);
 
       for (const rawLine of text.split(/\r?\n/)) {
         const line = rawLine.trim();
@@ -127,9 +209,15 @@ async function runAutomatedInstaller(context, { logger, onConfigured } = {}) {
       if (code === 0 && discoveredYosys) {
         resolve(discoveredYosys);
       } else if (code === 0) {
-        reject(new Error('Installer finished but did not report RTL_STUDIO_YOSYS_PATH.'));
+        const fallbackBin = path.join(targetDir, 'oss-cad-suite', 'bin', isWin ? 'yosys.exe' : 'yosys');
+        if (fs.existsSync(fallbackBin)) {
+          resolve(fallbackBin);
+        } else {
+          reject(new Error('Installer finished but did not report RTL_STUDIO_YOSYS_PATH.'));
+        }
       } else {
-        reject(new Error(`Installer exited with code ${code}. See Output → RTL Studio for details.`));
+        const detail = stderrTail.trim() ? ` (${stderrTail.trim().split(/\r?\n/).slice(-1)[0]})` : '';
+        reject(new Error(`Installer exited with code ${code}${detail}. See Output → RTL Studio.`));
       }
     });
   });
@@ -139,7 +227,7 @@ async function runAutomatedInstaller(context, { logger, onConfigured } = {}) {
       ? await vscode.window.withProgress(
           {
             location: (vscode.ProgressLocation && vscode.ProgressLocation.Notification) || 15,
-            title: 'RTL Studio: Installing OSS CAD Suite dependencies…',
+            title: `RTL Studio: Installing OSS CAD Suite to ${targetDir}…`,
             cancellable: true
           },
           runInstall
@@ -163,6 +251,7 @@ async function runAutomatedInstaller(context, { logger, onConfigured } = {}) {
  */
 async function promptLocateExisting({ logger, onConfigured } = {}) {
   const picked = await vscode.window.showOpenDialog({
+    defaultUri: vscode.Uri.file(os.homedir()),
     canSelectFiles: true,
     canSelectFolders: true,
     canSelectMany: false,
@@ -186,14 +275,21 @@ async function promptLocateExisting({ logger, onConfigured } = {}) {
 }
 
 /**
- * On startup (or via rtlStudio.setupToolchain), check whether OSS CAD Suite is available.
- * If missing, ask the user whether to install dependencies automatically or point to an existing install.
+ * On startup (or via rtlStudio.setupToolchain), check whether OSS CAD Suite is already installed.
+ * If missing, ask the user whether to install dependencies into their chosen folder (defaulting to home)
+ * or point to an existing installation.
  */
 async function promptToolchainSetupIfNeeded(context, { getYosysPath, logger, onConfigured, forcePrompt = false } = {}) {
-  const current = getYosysPath ? getYosysPath() : 'yosys';
-  const ok = await checkYosysAvailable(current);
-  if (ok && !forcePrompt) {
-    return { status: 'already_configured', yosysPath: current };
+  const current = getYosysPath ? getYosysPath() : getDefaultYosysPath();
+  const detected = await autoDetectExistingYosys(current);
+
+  if (detected && !forcePrompt) {
+    if (detected !== current) {
+      await saveYosysPath(detected);
+      if (logger) logger.info(`Auto-detected existing OSS CAD Suite at ${detected}`);
+      if (onConfigured) await onConfigured(detected);
+    }
+    return { status: 'already_configured', yosysPath: detected };
   }
 
   const dismissed = context && context.globalState && context.globalState.get('rtlStudio.toolchainPromptDismissed');
@@ -201,9 +297,9 @@ async function promptToolchainSetupIfNeeded(context, { getYosysPath, logger, onC
     return { status: 'dismissed' };
   }
 
-  const message = ok
-    ? `RTL Studio toolchain is configured (${current}). Reinstall OSS CAD Suite or point to a different location?`
-    : 'RTL Studio requires OSS CAD Suite (yosys, slang, dot, ghdl) for schematics and real-time linting. Install dependencies automatically or locate an existing installation?';
+  const message = detected
+    ? `RTL Studio toolchain is configured (${detected}). Reinstall OSS CAD Suite or point to a different location?`
+    : `RTL Studio requires OSS CAD Suite (yosys, slang, dot, ghdl). Install dependencies now (default: ${os.homedir()}/oss-cad-suite) or locate an existing installation?`;
 
   const choice = await vscode.window.showInformationMessage(
     message,
@@ -235,8 +331,12 @@ async function promptToolchainSetupIfNeeded(context, { getYosysPath, logger, onC
 }
 
 module.exports = {
+  getDefaultYosysPath,
+  resolveEffectiveYosysPath,
   checkYosysAvailable,
+  autoDetectExistingYosys,
   resolveYosysFromUserSelection,
+  promptInstallDirectory,
   runAutomatedInstaller,
   promptLocateExisting,
   promptToolchainSetupIfNeeded

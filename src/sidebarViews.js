@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
 const { resolveFromRoot } = require('./projectManager');
+const { getDefaultYosysPath, resolveEffectiveYosysPath } = require('./toolchainInstaller');
 
 // ---------------------------------------------------------------------------
 // 1. Projects View
@@ -347,7 +348,7 @@ class ConfigurationWebviewProvider {
   _getCurrentSettings() {
     const cfg = vscode.workspace.getConfiguration('rtlSchematic');
     return {
-      yosysPath: cfg.get('yosysPath', 'yosys'),
+      yosysPath: resolveEffectiveYosysPath(cfg.get('yosysPath', '')),
       enableLinting: cfg.get('enableLinting', true),
       lintOnOpen: cfg.get('lintOnOpen', true),
       showCodeLenses: cfg.get('showCodeLenses', true),
@@ -447,7 +448,7 @@ class ConfigurationWebviewProvider {
 
   <div class="section-title">Extension Settings</div>
   <label for="yosysPath">OSS CAD Suite (yosys path)</label>
-  <input type="text" id="yosysPath" placeholder="/path/to/oss-cad-suite/bin/yosys" />
+  <input type="text" id="yosysPath" placeholder="${getDefaultYosysPath()}" />
   <div class="setting-row"><label for="enableLinting">Real-Time Linting (slang/ghdl)</label><input type="checkbox" id="enableLinting" /></div>
   <div class="setting-row"><label for="lintOnOpen">Lint on File Open</label><input type="checkbox" id="lintOnOpen" /></div>
   <div class="setting-row"><label for="showCodeLenses">Show Code Lenses</label><input type="checkbox" id="showCodeLenses" /></div>

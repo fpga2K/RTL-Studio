@@ -667,10 +667,17 @@ test('Dependency installer scripts are valid and startup prompt handles missing 
   execFileSync('/bin/bash', ['-n', shPath]);
 
   const {
+    getDefaultYosysPath,
+    resolveEffectiveYosysPath,
     checkYosysAvailable,
+    autoDetectExistingYosys,
     resolveYosysFromUserSelection,
     promptToolchainSetupIfNeeded
   } = require('../src/toolchainInstaller');
+
+  const expectedHomeDefault = path.join(os.homedir(), 'oss-cad-suite', 'bin', process.platform === 'win32' ? 'yosys.exe' : 'yosys');
+  assert.equal(getDefaultYosysPath(), expectedHomeDefault);
+  assert.equal(resolveEffectiveYosysPath(''), expectedHomeDefault);
 
   const suiteRoot = '/Users/manojv/Documents/oss-cad-suite';
   const expectedYosys = path.join(suiteRoot, 'bin', 'yosys');
@@ -679,6 +686,7 @@ test('Dependency installer scripts are valid and startup prompt handles missing 
   assert.equal(resolveYosysFromUserSelection(expectedYosys), expectedYosys);
   assert.equal(await checkYosysAvailable(expectedYosys), true);
   assert.equal(await checkYosysAvailable('/nonexistent/path/to/yosys'), false);
+  assert.equal(await autoDetectExistingYosys(expectedYosys), expectedYosys);
 
   // When yosys is already available, startup check must NOT prompt
   let promptCalls = 0;
@@ -695,7 +703,7 @@ test('Dependency installer scripts are valid and startup prompt handles missing 
     assert.equal(okRes.status, 'already_configured');
     assert.equal(promptCalls, 0);
 
-    // When yosys is missing, prompt asks Install Dependencies / Locate Existing... / Later
+    // When forcePrompt is true, prompt offers Install Dependencies / Locate Existing... / Later
     let capturedArgs = null;
     harness.mockVscode.window.showInformationMessage = async (...args) => {
       capturedArgs = args;
@@ -711,7 +719,7 @@ test('Dependency installer scripts are valid and startup prompt handles missing 
           }
         }
       },
-      { getYosysPath: () => '/nonexistent/path/to/yosys' }
+      { getYosysPath: () => '/nonexistent/path/to/yosys', forcePrompt: true }
     );
     assert.equal(missRes.status, 'dismissed');
     assert.equal(dismissedSet, true);

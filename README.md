@@ -43,17 +43,17 @@ RTL Studio relies on open-source HDL tools from the **YosysHQ OSS CAD Suite** fo
 | — `ghdl` | `7.0.0-dev` | Real-time VHDL (`--std=08`) syntax and semantic linting |
 
 ### Automated Dependency Installation (OSS CAD Suite & VaporView)
-On first launch, if `yosys` is not found in your `PATH` or `rtlSchematic.yosysPath`, RTL Studio automatically prompts you to either:
-- **Install Dependencies** — runs the bundled installer script (`scripts/install-deps.sh` on macOS/Linux or `scripts/install-deps.ps1` on Windows) to download the latest [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases) into `~/.rtl-studio/oss-cad-suite` and configure `rtlSchematic.yosysPath` automatically.
+On first launch, RTL Studio checks whether `yosys` is already installed (configured path, `~/oss-cad-suite/bin/yosys`, `PATH`, or standard locations). If not found, it prompts you to either:
+- **Install Dependencies** — asks you to pick an installation folder (defaulting to your home directory, e.g., `/home/<username>` on Linux or `/Users/<username>` on macOS), runs the bundled installer (`scripts/install-deps.sh` or `scripts/install-deps.ps1`) to download the latest [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases) into `<selected-dir>/oss-cad-suite`, and sets `rtlSchematic.yosysPath` automatically.
 - **Locate Existing...** — lets you select an existing `oss-cad-suite` folder or `yosys` binary on disk.
 
 You can also run the installer scripts directly from a terminal:
 ```bash
-# macOS / Linux (installs to ~/.rtl-studio/oss-cad-suite by default)
+# macOS / Linux (installs to ~/oss-cad-suite by default)
 bash scripts/install-deps.sh --with-vaporview
 ```
 ```powershell
-# Windows (PowerShell)
+# Windows (PowerShell, installs to %USERPROFILE%\oss-cad-suite by default)
 powershell -ExecutionPolicy Bypass -File scripts\install-deps.ps1 -WithVaporView
 ```
 
@@ -63,10 +63,10 @@ Install via VS Code Extensions Marketplace (`lramseyer.vaporview`) or command li
 code --install-extension lramseyer.vaporview
 ```
 
-### Installing OSS CAD Suite (macOS / Linux / Windows)
+### Installing OSS CAD Suite Manually (macOS / Linux / Windows)
 1. Download the latest release for your platform from [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases).
-2. Extract it (for example, to `/Users/<you>/Documents/oss-cad-suite` or `/opt/oss-cad-suite`).
-3. Set **`rtlSchematic.yosysPath`** in VS Code Settings to `<oss-cad-suite>/bin/yosys`. RTL Studio automatically resolves `slang`, `dot`, and `ghdl` from the same `bin/` directory.
+2. Extract it to your home directory (e.g., `/home/<username>/oss-cad-suite` on Linux or `/Users/<username>/oss-cad-suite` on macOS).
+3. Set **`rtlSchematic.yosysPath`** in VS Code Settings to `<install-dir>/oss-cad-suite/bin/yosys`. RTL Studio automatically resolves `slang`, `dot`, and `ghdl` from the same `bin/` directory.
 
 ---
 
@@ -76,7 +76,7 @@ Configure RTL Studio via **Settings (`Cmd+,`) → Extensions → RTL Studio & Sc
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
-| `rtlSchematic.yosysPath` | `yosys` | Path to the `yosys` binary in OSS CAD Suite (or `yosys` if on `PATH`; `slang`, `dot`, and `ghdl` are located automatically from the same directory). |
+| `rtlSchematic.yosysPath` | `~/oss-cad-suite/bin/yosys` | Path to the `yosys` binary in OSS CAD Suite (defaults to `/home/<username>/oss-cad-suite/bin/yosys` on Linux, `/Users/<username>/oss-cad-suite/bin/yosys` on macOS; `slang`, `dot`, and `ghdl` are located automatically from the same directory). |
 | `rtlSchematic.enableLinting` | `true` | Enable real-time project-wide SystemVerilog/Verilog linting (`slang`) and VHDL linting (`ghdl`). |
 | `rtlSchematic.lintOnOpen` | `true` | Automatically run compiler linting when opening an HDL file (in addition to on save). |
 | `rtlSchematic.showCodeLenses` | `true` | Show `Open Schematic` and reference-count Code Lenses above `module`, `entity`, and `interface` declarations. |

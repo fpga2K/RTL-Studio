@@ -2,16 +2,19 @@
 set -euo pipefail
 
 # Automated installer for RTL Studio dependencies (OSS CAD Suite: yosys, slang, dot, ghdl).
-# Usage: ./scripts/install-deps.sh [install_dir] [--with-vaporview]
+# Usage: ./scripts/install-deps.sh [install_dir] [--with-vaporview] [--force]
+# Defaults to installing into $HOME (creating $HOME/oss-cad-suite/bin/yosys).
 
-INSTALL_DIR="${HOME}/.rtl-studio"
+INSTALL_DIR="${HOME}"
 WITH_VAPORVIEW=0
+FORCE=0
 
 for arg in "$@"; do
   case "$arg" in
     --with-vaporview) WITH_VAPORVIEW=1 ;;
+    --force) FORCE=1 ;;
     -h|--help)
-      echo "Usage: $0 [install_dir] [--with-vaporview]"
+      echo "Usage: $0 [install_dir] [--with-vaporview] [--force]"
       exit 0
       ;;
     *)
@@ -19,6 +22,12 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+# Expand leading ~ if passed literally
+case "$INSTALL_DIR" in
+  "~") INSTALL_DIR="${HOME}" ;;
+  "~/"*) INSTALL_DIR="${HOME}/${INSTALL_DIR#~/}" ;;
+esac
 
 OS_RAW="$(uname -s)"
 ARCH_RAW="$(uname -m)"
@@ -41,31 +50,99 @@ case "$ARCH_RAW" in
     ;;
 esac
 
-ASSET_PREFIX="oss-cad-suite-${OS_TAG}-${ARCH_TAG}-"
-API_URL="https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest"
+SUITE_DIR="${INSTALL_DIR}/oss-cad-suite"
+YOSYS_BIN="${SUITE_DIR}/bin/yosys"
 
-echo "[RTL Studio] Detecting latest OSS CAD Suite release for ${OS_TAG}-${ARCH_TAG}..."
-
-RELEASE_JSON="$(curl -fsSL -H "Accept: application/vnd.github+json" "$API_URL")"
-DOWNLOAD_URL=""
-
-if command -v python3 >/dev/null 2>&1; then
-  DOWNLOAD_URL="$(printf '%s' "$RELEASE_JSON" | python3 -c "
-import json, sys
-data = json.load(sys.stdin)
-prefix = '${ASSET_PREFIX}'
-for asset in data.get('assets', []):
-    name = asset.get('name', '')
-    if name.startswith(prefix) and name.endswith('.tgz'):
-        print(asset.get('browser_download_url', ''))
-        break
-")"
-else
-  DOWNLOAD_URL="$(printf '%s' "$RELEASE_JSON" | grep -oE "https://[^\"]+${ASSET_PREFIX}[^\"]+\\.tgz" | head -n 1 || true)"
+# Check if already installed in target directory
+if [ "$FORCE" -eq 0 ] && [ -x "$YOSYS_BIN" ] && "$YOSYS_BIN" -V >/dev/null 2>&1; then
+  echo "[RTL Studio] OSS CAD Suite is already installed at ${SUITE_DIR}"
+  "$YOSYS_BIN" -V
+  echo "RTL_STUDIO_YOSYS_PATH=${YOSYS_BIN}"
+  exit 0
 fi
 
+ASSET_PREFIX="oss-cad-suite-${OS_TAG}-${ARCH_TAG}-"
+LATEST_PAGE_URL="https://github.com/YosysHQ/oss-cad-suite-build/releases/latest"
+API_URL="https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest"
+
+download_file() {
+  local url="$1"
+  local dest="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL -A "RTL-Studio-Installer" --retry 3 --retry-delay 2 "$url" -o "$dest"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q --user-agent="RTL-Studio-Installer" -O "$dest" "$url"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 - "$url" "$dest" <<'PYEOF'
+import sys, urllib.request
+req = urllib.request.Request(sys.argv[1], headers={"User-Agent": "RTL-Studio-Installer"})
+with urllib.request.urlopen(req) as r, open(sys.argv[2], "wb") as f:
+    while True:
+        chunk = r.read(1024 * 256)
+        if not chunk:
+            break
+        f.write(chunk)
+PYEOF
+  else
+    echo "Error: Neither curl, wget, nor python3 is installed." >&2
+    return 1
+  fi
+}
+
+resolve_download_url() {
+  local final_url=""
+  local tag=""
+  local compact_date=""
+
+  # 1. Preferred: resolve /releases/latest redirect (avoids GitHub API 60/hr rate limit)
+  if command -v curl >/dev/null 2>&1; then
+    final_url="$(curl -fsSLI -A "RTL-Studio-Installer" -o /dev/null -w '%{url_effective}' "$LATEST_PAGE_URL" 2>/dev/null || true)"
+  elif command -v python3 >/dev/null 2>&1; then
+    final_url="$(python3 - "$LATEST_PAGE_URL" <<'PYEOF' 2>/dev/null || true
+import sys, urllib.request
+req = urllib.request.Request(sys.argv[1], headers={"User-Agent": "RTL-Studio-Installer"})
+with urllib.request.urlopen(req) as r:
+    print(r.geturl())
+PYEOF
+)"
+  fi
+
+  if [ -n "$final_url" ]; then
+    tag="${final_url##*/}"
+    if [[ "$tag" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+      compact_date="${tag//-/}"
+      echo "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${tag}/${ASSET_PREFIX}${compact_date}.tgz"
+      return 0
+    fi
+  fi
+
+  # 2. Fallback: GitHub Releases API
+  local tmp_json
+  tmp_json="$(mktemp)"
+  if download_file "$API_URL" "$tmp_json" 2>/dev/null; then
+    if command -v python3 >/dev/null 2>&1; then
+      python3 - "$tmp_json" "$ASSET_PREFIX" <<'PYEOF'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+prefix = sys.argv[2]
+for asset in data.get("assets", []):
+    name = asset.get("name", "")
+    if name.startswith(prefix) and name.endswith(".tgz"):
+        print(asset.get("browser_download_url", ""))
+        break
+PYEOF
+    else
+      grep -oE "https://[^\"]+${ASSET_PREFIX}[^\"]+\\.tgz" "$tmp_json" | head -n 1 || true
+    fi
+  fi
+  rm -f "$tmp_json"
+}
+
+echo "[RTL Studio] Detecting latest OSS CAD Suite release for ${OS_TAG}-${ARCH_TAG}..."
+DOWNLOAD_URL="$(resolve_download_url)"
+
 if [ -z "$DOWNLOAD_URL" ]; then
-  echo "Error: Could not find release asset matching '${ASSET_PREFIX}*.tgz' at ${API_URL}" >&2
+  echo "Error: Could not resolve OSS CAD Suite download URL for ${OS_TAG}-${ARCH_TAG}." >&2
   exit 1
 fi
 
@@ -74,16 +151,13 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 ARCHIVE_PATH="${TMP_DIR}/oss-cad-suite.tgz"
 
 echo "[RTL Studio] Downloading ${DOWNLOAD_URL}..."
-curl -fL --progress-bar "$DOWNLOAD_URL" -o "$ARCHIVE_PATH"
+download_file "$DOWNLOAD_URL" "$ARCHIVE_PATH"
 
 mkdir -p "$INSTALL_DIR"
-rm -rf "${INSTALL_DIR}/oss-cad-suite"
+rm -rf "$SUITE_DIR"
 
-echo "[RTL Studio] Extracting to ${INSTALL_DIR}/oss-cad-suite..."
+echo "[RTL Studio] Extracting to ${SUITE_DIR}..."
 tar -xzf "$ARCHIVE_PATH" -C "$INSTALL_DIR"
-
-SUITE_DIR="${INSTALL_DIR}/oss-cad-suite"
-YOSYS_BIN="${SUITE_DIR}/bin/yosys"
 
 if [ ! -x "$YOSYS_BIN" ]; then
   echo "Error: Extraction succeeded but ${YOSYS_BIN} was not found." >&2

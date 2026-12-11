@@ -11,7 +11,7 @@ const { HdlDiagnosticsManager } = require('./hdlDiagnostics');
 const { HdlHierarchyProvider } = require('./hdlHierarchyView');
 const { RtlProjectManager } = require('./projectManager');
 const { RtlStudioLogger } = require('./logger');
-const { promptToolchainSetupIfNeeded } = require('./toolchainInstaller');
+const { promptToolchainSetupIfNeeded, resolveEffectiveYosysPath } = require('./toolchainInstaller');
 const {
   ProjectsTreeProvider,
   FilesLibrariesTreeProvider,
@@ -33,7 +33,7 @@ let highlightDecoration = null;
 
 function getYosysPath() {
   const cfg = vscode.workspace.getConfiguration('rtlSchematic');
-  return cfg.get('yosysPath', 'yosys');
+  return resolveEffectiveYosysPath(cfg.get('yosysPath', ''));
 }
 
 function ensureDecoration() {
@@ -932,7 +932,9 @@ function activate(context) {
         configProvider.refresh();
         await runBackgroundIndex();
       }
-    }).catch(() => {});
+    }).catch((err) => {
+      if (logger) logger.error(`Toolchain setup check failed: ${err.message}`);
+    });
   });
 }
 
