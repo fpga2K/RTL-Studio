@@ -66,7 +66,7 @@ INCLUDE_FILES = [
     "language-configuration-sv.json",
     "language-configuration-vhdl.json",
 ]
-for sub in ("src", "media", "syntaxes"):
+for sub in ("src", "media", "syntaxes", "scripts"):
     sub_dir = ROOT / sub
     if sub_dir.exists():
         for p in sorted(sub_dir.rglob("*")):

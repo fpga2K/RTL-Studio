@@ -11,6 +11,7 @@ const { HdlDiagnosticsManager } = require('./hdlDiagnostics');
 const { HdlHierarchyProvider } = require('./hdlHierarchyView');
 const { RtlProjectManager } = require('./projectManager');
 const { RtlStudioLogger } = require('./logger');
+const { promptToolchainSetupIfNeeded } = require('./toolchainInstaller');
 const {
   ProjectsTreeProvider,
   FilesLibrariesTreeProvider,
@@ -32,7 +33,7 @@ let highlightDecoration = null;
 
 function getYosysPath() {
   const cfg = vscode.workspace.getConfiguration('rtlSchematic');
-  return cfg.get('yosysPath', '/Users/manojv/Documents/oss-cad-suite/bin/yosys');
+  return cfg.get('yosysPath', 'yosys');
 }
 
 function ensureDecoration() {
@@ -882,6 +883,17 @@ function activate(context) {
       configProvider.refresh();
       await runBackgroundIndex();
       vscode.window.showInformationMessage('Loaded RTL Studio project & extension settings.');
+    }),
+    vscode.commands.registerCommand('rtlStudio.setupToolchain', async () => {
+      await promptToolchainSetupIfNeeded(context, {
+        getYosysPath,
+        logger,
+        forcePrompt: true,
+        onConfigured: async () => {
+          configProvider.refresh();
+          await runBackgroundIndex();
+        }
+      });
     })
   ];
 
@@ -908,11 +920,19 @@ function activate(context) {
     watcher
   );
 
-  // 3. Kick off non-blocking background indexing & active-file linting AFTER registration
+  // 3. Kick off non-blocking background indexing, active-file linting, and toolchain check AFTER registration
   runBackgroundIndex().then(() => {
     if (vscode.window.activeTextEditor) {
       diagManager.scheduleLint(vscode.window.activeTextEditor.document, 300, { isOpenEvent: true });
     }
+    promptToolchainSetupIfNeeded(context, {
+      getYosysPath,
+      logger,
+      onConfigured: async () => {
+        configProvider.refresh();
+        await runBackgroundIndex();
+      }
+    }).catch(() => {});
   });
 }
 

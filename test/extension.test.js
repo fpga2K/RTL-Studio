@@ -190,7 +190,9 @@ function createVscodeHarness() {
     workspace: {
       workspaceFolders: [{ uri: { fsPath: RTL_PROJECT } }],
       textDocuments: [],
-      getConfiguration: () => ({ get: (_k, d) => d }),
+      getConfiguration: () => ({
+        get: (k, d) => (k === 'yosysPath' ? '/Users/manojv/Documents/oss-cad-suite/bin/yosys' : d)
+      }),
       asRelativePath: (p) => path.relative(RTL_PROJECT, p),
       openTextDocument: async (uri) => makeTextDocument(uri.fsPath),
       onDidOpenTextDocument: () => ({ dispose() {} }),
@@ -534,6 +536,9 @@ test('VSIX archive packages cleanly and contains all required files', () => {
     'extension/src/hdlHierarchyView.js',
     'extension/src/yosysRunner.js',
     'extension/src/slangTbRunner.js',
+    'extension/src/toolchainInstaller.js',
+    'extension/scripts/install-deps.sh',
+    'extension/scripts/install-deps.ps1',
     'extension/syntaxes/systemverilog.tmLanguage.json',
     'extension/syntaxes/verilog.tmLanguage.json',
     'extension/syntaxes/vhdl.tmLanguage.json',
@@ -649,4 +654,69 @@ test('RTL Studio logs commands/activity to Output panel and opens .fst waveform 
   const openCall = harness.executedCommands.find(c => c.id === 'vscode.open' && c.args[0] && c.args[0].fsPath.endsWith('mdp3_mbp_sim.fst'));
   assert.ok(openCall, 'viewWaveform should invoke vscode.open on mdp3_mbp_sim.fst');
   assert.ok(harness.outputLogs.some(l => l.includes('vscode.open') && l.includes('mdp3_mbp_sim.fst')), 'Should log waveform open command');
+});
+
+// ===========================================================================
+// 10. Automated Dependency Installer Scripts & First-Run Prompt
+// ===========================================================================
+test('Dependency installer scripts are valid and startup prompt handles missing vs existing toolchain', async () => {
+  const shPath = path.join(EXT_ROOT, 'scripts', 'install-deps.sh');
+  const psPath = path.join(EXT_ROOT, 'scripts', 'install-deps.ps1');
+  assert.ok(fs.existsSync(shPath), 'scripts/install-deps.sh should exist');
+  assert.ok(fs.existsSync(psPath), 'scripts/install-deps.ps1 should exist');
+  execFileSync('/bin/bash', ['-n', shPath]);
+
+  const {
+    checkYosysAvailable,
+    resolveYosysFromUserSelection,
+    promptToolchainSetupIfNeeded
+  } = require('../src/toolchainInstaller');
+
+  const suiteRoot = '/Users/manojv/Documents/oss-cad-suite';
+  const expectedYosys = path.join(suiteRoot, 'bin', 'yosys');
+  assert.equal(resolveYosysFromUserSelection(suiteRoot), expectedYosys);
+  assert.equal(resolveYosysFromUserSelection(path.join(suiteRoot, 'bin')), expectedYosys);
+  assert.equal(resolveYosysFromUserSelection(expectedYosys), expectedYosys);
+  assert.equal(await checkYosysAvailable(expectedYosys), true);
+  assert.equal(await checkYosysAvailable('/nonexistent/path/to/yosys'), false);
+
+  // When yosys is already available, startup check must NOT prompt
+  let promptCalls = 0;
+  const origShowInfo = harness.mockVscode.window.showInformationMessage;
+  harness.mockVscode.window.showInformationMessage = async (...args) => {
+    promptCalls++;
+    return args[1];
+  };
+  try {
+    const okRes = await promptToolchainSetupIfNeeded(
+      { globalState: { get: () => false, update: async () => {} } },
+      { getYosysPath: () => expectedYosys }
+    );
+    assert.equal(okRes.status, 'already_configured');
+    assert.equal(promptCalls, 0);
+
+    // When yosys is missing, prompt asks Install Dependencies / Locate Existing... / Later
+    let capturedArgs = null;
+    harness.mockVscode.window.showInformationMessage = async (...args) => {
+      capturedArgs = args;
+      return 'Later';
+    };
+    let dismissedSet = false;
+    const missRes = await promptToolchainSetupIfNeeded(
+      {
+        globalState: {
+          get: () => false,
+          update: async (k, v) => {
+            if (k === 'rtlStudio.toolchainPromptDismissed' && v === true) dismissedSet = true;
+          }
+        }
+      },
+      { getYosysPath: () => '/nonexistent/path/to/yosys' }
+    );
+    assert.equal(missRes.status, 'dismissed');
+    assert.equal(dismissedSet, true);
+    assert.ok(capturedArgs && capturedArgs.includes('Install Dependencies') && capturedArgs.includes('Locate Existing...'));
+  } finally {
+    harness.mockVscode.window.showInformationMessage = origShowInfo;
+  }
 });

@@ -42,6 +42,21 @@ RTL Studio relies on open-source HDL tools from the **YosysHQ OSS CAD Suite** fo
 | — `dot` (Graphviz) | Bundled in OSS CAD Suite | Landscape (`rankdir=LR`) schematic graph layout |
 | — `ghdl` | `7.0.0-dev` | Real-time VHDL (`--std=08`) syntax and semantic linting |
 
+### Automated Dependency Installation (OSS CAD Suite & VaporView)
+On first launch, if `yosys` is not found in your `PATH` or `rtlSchematic.yosysPath`, RTL Studio automatically prompts you to either:
+- **Install Dependencies** — runs the bundled installer script (`scripts/install-deps.sh` on macOS/Linux or `scripts/install-deps.ps1` on Windows) to download the latest [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases) into `~/.rtl-studio/oss-cad-suite` and configure `rtlSchematic.yosysPath` automatically.
+- **Locate Existing...** — lets you select an existing `oss-cad-suite` folder or `yosys` binary on disk.
+
+You can also run the installer scripts directly from a terminal:
+```bash
+# macOS / Linux (installs to ~/.rtl-studio/oss-cad-suite by default)
+bash scripts/install-deps.sh --with-vaporview
+```
+```powershell
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -File scripts\install-deps.ps1 -WithVaporView
+```
+
 ### Installing VaporView (Waveform Viewer)
 Install via VS Code Extensions Marketplace (`lramseyer.vaporview`) or command line:
 ```bash
@@ -61,7 +76,7 @@ Configure RTL Studio via **Settings (`Cmd+,`) → Extensions → RTL Studio & Sc
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
-| `rtlSchematic.yosysPath` | `/Users/manojv/Documents/oss-cad-suite/bin/yosys` | Path to the `yosys` binary in OSS CAD Suite (`slang`, `dot`, and `ghdl` are located automatically from the same directory). |
+| `rtlSchematic.yosysPath` | `yosys` | Path to the `yosys` binary in OSS CAD Suite (or `yosys` if on `PATH`; `slang`, `dot`, and `ghdl` are located automatically from the same directory). |
 | `rtlSchematic.enableLinting` | `true` | Enable real-time project-wide SystemVerilog/Verilog linting (`slang`) and VHDL linting (`ghdl`). |
 | `rtlSchematic.lintOnOpen` | `true` | Automatically run compiler linting when opening an HDL file (in addition to on save). |
 | `rtlSchematic.showCodeLenses` | `true` | Show `Open Schematic` and reference-count Code Lenses above `module`, `entity`, and `interface` declarations. |

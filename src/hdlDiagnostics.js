@@ -60,10 +60,16 @@ class HdlDiagnosticsManager {
     }
   }
 
+  _resolveSiblingTool(toolName) {
+    const yosysPath = this.getYosysPath() || 'yosys';
+    const isExplicitPath = path.isAbsolute(yosysPath) || yosysPath.includes(path.sep) || yosysPath.includes('/');
+    if (!isExplicitPath) return { bin: toolName, isExplicitPath: false };
+    return { bin: path.join(path.dirname(yosysPath), toolName), isExplicitPath: true };
+  }
+
   _lintSv(filePath) {
-    const binDir = path.dirname(this.getYosysPath());
-    const slangPath = path.join(binDir, 'slang');
-    if (!fs.existsSync(slangPath)) return;
+    const { bin: slangPath, isExplicitPath } = this._resolveSiblingTool('slang');
+    if (isExplicitPath && !fs.existsSync(slangPath)) return;
 
     const { files, projectRoot } = collectProjectFiles(filePath);
     const args = [
@@ -123,9 +129,8 @@ class HdlDiagnosticsManager {
   }
 
   _lintVhdl(filePath) {
-    const binDir = path.dirname(this.getYosysPath());
-    const ghdlPath = path.join(binDir, 'ghdl');
-    if (!fs.existsSync(ghdlPath)) return;
+    const { bin: ghdlPath, isExplicitPath } = this._resolveSiblingTool('ghdl');
+    if (isExplicitPath && !fs.existsSync(ghdlPath)) return;
 
     const absFile = path.resolve(filePath);
     const dir = path.dirname(absFile);

@@ -294,24 +294,31 @@ class TestbenchOutputTreeProvider {
 // ---------------------------------------------------------------------------
 function checkToolVersion(binPath, args) {
   return new Promise((resolve) => {
-    if (!binPath || !fs.existsSync(binPath)) {
+    if (!binPath) {
+      resolve({ ok: false, version: 'Not found' });
+      return;
+    }
+    const isExplicitPath = path.isAbsolute(binPath) || binPath.includes(path.sep) || binPath.includes('/');
+    if (isExplicitPath && !fs.existsSync(binPath)) {
       resolve({ ok: false, version: 'Not found' });
       return;
     }
     execFile(binPath, args, { timeout: 5000 }, (err, stdout, stderr) => {
       const out = ((stdout || '') + '\n' + (stderr || '')).trim().split(/\r?\n/)[0] || '';
-      resolve({ ok: !err, version: out.slice(0, 60) || (err ? err.message : 'OK') });
+      resolve({ ok: !err, version: out.slice(0, 60) || (err ? 'Not found' : 'OK') });
     });
   });
 }
 
 async function verifyToolchainSetup(yosysPath) {
-  const binDir = path.dirname(yosysPath || '');
+  const isExplicitPath = Boolean(yosysPath && (path.isAbsolute(yosysPath) || yosysPath.includes(path.sep) || yosysPath.includes('/')));
+  const binDir = isExplicitPath ? path.dirname(yosysPath) : '';
+  const resolveTool = (name) => (binDir ? path.join(binDir, name) : name);
   const checks = [
-    { name: 'yosys', path: yosysPath, args: ['-V'] },
-    { name: 'slang', path: path.join(binDir, 'slang'), args: ['--version'] },
-    { name: 'dot (Graphviz)', path: path.join(binDir, 'dot'), args: ['-V'] },
-    { name: 'ghdl', path: path.join(binDir, 'ghdl'), args: ['--version'] }
+    { name: 'yosys', path: yosysPath || 'yosys', args: ['-V'] },
+    { name: 'slang', path: resolveTool('slang'), args: ['--version'] },
+    { name: 'dot (Graphviz)', path: resolveTool('dot'), args: ['-V'] },
+    { name: 'ghdl', path: resolveTool('ghdl'), args: ['--version'] }
   ];
   const results = [];
   for (const c of checks) {
@@ -340,7 +347,7 @@ class ConfigurationWebviewProvider {
   _getCurrentSettings() {
     const cfg = vscode.workspace.getConfiguration('rtlSchematic');
     return {
-      yosysPath: cfg.get('yosysPath', '/Users/manojv/Documents/oss-cad-suite/bin/yosys'),
+      yosysPath: cfg.get('yosysPath', 'yosys'),
       enableLinting: cfg.get('enableLinting', true),
       lintOnOpen: cfg.get('lintOnOpen', true),
       showCodeLenses: cfg.get('showCodeLenses', true),
@@ -375,6 +382,8 @@ class ConfigurationWebviewProvider {
       } else if (msg.type === 'verifySetup') {
         const results = await verifyToolchainSetup(this.getYosysPath());
         webviewView.webview.postMessage({ type: 'verifyResults', results });
+      } else if (msg.type === 'setupToolchain') {
+        await vscode.commands.executeCommand('rtlStudio.setupToolchain');
       } else if (msg.type === 'openGlobalSettings') {
         await vscode.commands.executeCommand('workbench.action.openSettings', 'rtlSchematic');
       } else if (msg.type === 'exportSettings') {
@@ -445,6 +454,7 @@ class ConfigurationWebviewProvider {
   <div class="setting-row"><label for="hideClkRstByDefault">Hide clk/rst by Default</label><input type="checkbox" id="hideClkRstByDefault" /></div>
 
   <div class="section-title">Tools &amp; Configuration</div>
+  <button class="primary" id="btnSetupToolchain">Install / Locate Toolchain</button>
   <button class="primary" id="btnVerify">Verify Setup</button>
   <div id="verifyBox"></div>
   <button class="primary" id="btnGlobalSettings">Open Global Settings Menu</button>
@@ -458,6 +468,7 @@ class ConfigurationWebviewProvider {
 
   $('btnAddFolder').onclick = () => vscode.postMessage({ type: 'addSourceFolder' });
   $('btnAddLib').onclick = () => vscode.postMessage({ type: 'addLibrary' });
+  $('btnSetupToolchain').onclick = () => vscode.postMessage({ type: 'setupToolchain' });
   $('btnVerify').onclick = () => {
     $('verifyBox').style.display = 'block';
     $('verifyBox').textContent = 'Checking toolchain…';
