@@ -264,14 +264,14 @@
       "editor/context": [
         {
           "command": "rtlSchematic.viewInDiagram",
-          "when": "resourceExtname == .sv || resourceExtname == .v || resourceExtname == .svh || editorLangId == systemverilog || editorLangId == verilog",
+          "when": "resourceExtname == .sv || resourceExtname == .v || resourceExtname == .svh || resourceExtname == .vhd || resourceExtname == .vhdl || editorLangId == systemverilog || editorLangId == verilog || editorLangId == vhdl",
           "group": "navigation@1"
         }
       ],
       "editor/title": [
         {
           "command": "rtlSchematic.openDiagram",
-          "when": "resourceExtname == .sv || resourceExtname == .v || editorLangId == systemverilog || editorLangId == verilog",
+          "when": "resourceExtname == .sv || resourceExtname == .v || resourceExtname == .vhd || resourceExtname == .vhdl || editorLangId == systemverilog || editorLangId == verilog || editorLangId == vhdl",
           "group": "navigation@1"
         },
         {
@@ -355,7 +355,7 @@
         },
         {
           "command": "rtlSchematic.openDiagram",
-          "when": "view == rtlStudio.filesView && viewItem == svFile",
+          "when": "view == rtlStudio.filesView && (viewItem == svFile || viewItem == vhdlFile)",
           "group": "inline@1"
         },
         {
@@ -365,7 +365,7 @@
         },
         {
           "command": "rtlSchematic.openHierarchyItemSchematic",
-          "when": "view == rtlSchematic.hierarchyView && viewItem == svUnit",
+          "when": "view == rtlSchematic.hierarchyView && (viewItem == svUnit || viewItem == vhdlUnit)",
           "group": "inline"
         },
         {
