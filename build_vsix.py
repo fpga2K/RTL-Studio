@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package /Users/manojv/Documents/rtl-schematic-viewer into a Marketplace-ready .vsix archive."""
+"""Package RTL Studio into a Marketplace-ready .vsix archive."""
 
 import json
 import zipfile
@@ -9,11 +9,12 @@ ROOT = Path(__file__).resolve().parent
 PKG = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
 
 NAME = PKG["name"]
+VSIX_BASE = "rtl-studio"
 PUBLISHER = PKG["publisher"]
 VERSION = PKG["version"]
 DISPLAY_NAME = PKG["displayName"]
 DESCRIPTION = PKG["description"]
-OUT_VSIX = ROOT / f"{NAME}-{VERSION}.vsix"
+OUT_VSIX = ROOT / f"{VSIX_BASE}-{VERSION}.vsix"
 
 CONTENT_TYPES = """<?xml version="1.0" encoding="utf-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">

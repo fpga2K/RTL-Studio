@@ -517,7 +517,7 @@ test('Schematic Viewer opens Testbench, dives into DUT RTL, and navigates Back/F
 test('VSIX archive packages cleanly and contains all required files', () => {
   execFileSync('/usr/bin/python3', ['build_vsix.py'], { cwd: EXT_ROOT });
   const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8'));
-  const vsixPath = path.join(EXT_ROOT, `${pkg.name}-${pkg.version}.vsix`);
+  const vsixPath = path.join(EXT_ROOT, `rtl-studio-${pkg.version}.vsix`);
   assert.ok(fs.existsSync(vsixPath), 'VSIX should exist');
   const listing = execFileSync('/usr/bin/unzip', ['-l', vsixPath], { encoding: 'utf8' });
   for (const required of [
