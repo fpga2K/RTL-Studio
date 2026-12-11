@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.3 — Built-In GitHub Auto-Updater & GHDL VHDL Prerequisite Verification
+- **GitHub Self-Updater (`src/autoUpdater.js`):** Automatically checks GitHub Releases (and `main/package.json` fallback) once every 24 hours on startup—or on demand via **Check for Updates (GitHub)** in the Configuration sidebar—and installs the latest `.vsix` directly into VS Code with a reload prompt.
+- **Automated GitHub Release Workflow (`.github/workflows/release.yml`):** Automatically builds and attaches `rtl-studio-<version>.vsix` to a GitHub Release whenever `package.json` is bumped on `main`.
+- **GHDL Prerequisite Verification:** Updated `scripts/install-deps.sh`, `scripts/install-deps.ps1`, `src/toolchainInstaller.js`, `src/sidebarViews.js` (**Verify Setup**), and `README.md` to explicitly require and verify `ghdl` and `yosys -m ghdl` (with `GHDL_PREFIX`) for VHDL linting and schematics, with Homebrew/apt fallback on macOS/Linux.
+
 ## 0.8.2 — VHDL Schematic Viewer Support (`yosys -m ghdl` + Testbench Fallback)
 - **VHDL RTL Schematics:** Added `yosys -m ghdl` elaboration in `src/yosysRunner.js` with automatic `GHDL_PREFIX` resolution from OSS CAD Suite, dependency-ordered VHDL project file discovery, and case-insensitive module lookup.
 - **Split Entity/Architecture Support:** Updated `extractModuleName()` to parse VHDL `entity <name> is` and `architecture <arch> of <entity> is` (supporting split `.ent.vhd` / `.bhv.vhd` files).

@@ -293,7 +293,7 @@ class TestbenchOutputTreeProvider {
 // ---------------------------------------------------------------------------
 // 7. Configuration & Extension Settings Webview View
 // ---------------------------------------------------------------------------
-function checkToolVersion(binPath, args) {
+function checkToolVersion(binPath, args, extraEnv) {
   return new Promise((resolve) => {
     if (!binPath) {
       resolve({ ok: false, version: 'Not found' });
@@ -304,7 +304,9 @@ function checkToolVersion(binPath, args) {
       resolve({ ok: false, version: 'Not found' });
       return;
     }
-    execFile(binPath, args, { timeout: 5000 }, (err, stdout, stderr) => {
+    const opts = { timeout: 5000 };
+    if (extraEnv) opts.env = extraEnv;
+    execFile(binPath, args, opts, (err, stdout, stderr) => {
       const out = ((stdout || '') + '\n' + (stderr || '')).trim().split(/\r?\n/)[0] || '';
       resolve({ ok: !err, version: out.slice(0, 60) || (err ? 'Not found' : 'OK') });
     });
@@ -315,16 +317,22 @@ async function verifyToolchainSetup(yosysPath) {
   const isExplicitPath = Boolean(yosysPath && (path.isAbsolute(yosysPath) || yosysPath.includes(path.sep) || yosysPath.includes('/')));
   const binDir = isExplicitPath ? path.dirname(yosysPath) : '';
   const resolveTool = (name) => (binDir ? path.join(binDir, name) : name);
+  const ghdlEnv = { ...process.env };
+  if (binDir && !ghdlEnv.GHDL_PREFIX) {
+    const prefix = path.resolve(binDir, '..', 'lib', 'ghdl');
+    if (fs.existsSync(prefix)) ghdlEnv.GHDL_PREFIX = prefix;
+  }
   const checks = [
     { name: 'yosys', path: yosysPath || 'yosys', args: ['-V'] },
     { name: 'slang', path: resolveTool('slang'), args: ['--version'] },
     { name: 'dot (Graphviz)', path: resolveTool('dot'), args: ['-V'] },
-    { name: 'ghdl', path: resolveTool('ghdl'), args: ['--version'] }
+    { name: 'ghdl (VHDL)', path: resolveTool('ghdl'), args: ['--version'] },
+    { name: 'yosys -m ghdl (VHDL schematics)', path: yosysPath || 'yosys', args: ['-m', 'ghdl', '-p', 'help ghdl'], env: ghdlEnv }
   ];
   const results = [];
   for (const c of checks) {
-    const res = await checkToolVersion(c.path, c.args);
-    results.push({ name: c.name, ok: res.ok, version: res.version });
+    const res = await checkToolVersion(c.path, c.args, c.env);
+    results.push({ name: c.name, ok: res.ok, version: res.ok && c.name.includes('yosys -m ghdl') ? 'Ready' : res.version });
   }
   if (vscode.extensions && typeof vscode.extensions.getExtension === 'function') {
     const vv = vscode.extensions.getExtension('lramseyer.vaporview');
@@ -385,6 +393,8 @@ class ConfigurationWebviewProvider {
         webviewView.webview.postMessage({ type: 'verifyResults', results });
       } else if (msg.type === 'setupToolchain') {
         await vscode.commands.executeCommand('rtlStudio.setupToolchain');
+      } else if (msg.type === 'checkUpdates') {
+        await vscode.commands.executeCommand('rtlStudio.checkForUpdates');
       } else if (msg.type === 'openGlobalSettings') {
         await vscode.commands.executeCommand('workbench.action.openSettings', 'rtlSchematic');
       } else if (msg.type === 'exportSettings') {
@@ -458,6 +468,7 @@ class ConfigurationWebviewProvider {
   <button class="primary" id="btnSetupToolchain">Install / Locate Toolchain</button>
   <button class="primary" id="btnVerify">Verify Setup</button>
   <div id="verifyBox"></div>
+  <button class="primary" id="btnCheckUpdates">Check for Updates (GitHub)</button>
   <button class="primary" id="btnGlobalSettings">Open Global Settings Menu</button>
   <button class="primary" id="btnExport">Export Settings</button>
   <button class="primary" id="btnLoad">Load Settings</button>
@@ -470,6 +481,7 @@ class ConfigurationWebviewProvider {
   $('btnAddFolder').onclick = () => vscode.postMessage({ type: 'addSourceFolder' });
   $('btnAddLib').onclick = () => vscode.postMessage({ type: 'addLibrary' });
   $('btnSetupToolchain').onclick = () => vscode.postMessage({ type: 'setupToolchain' });
+  $('btnCheckUpdates').onclick = () => vscode.postMessage({ type: 'checkUpdates' });
   $('btnVerify').onclick = () => {
     $('verifyBox').style.display = 'block';
     $('verifyBox').textContent = 'Checking toolchain…';

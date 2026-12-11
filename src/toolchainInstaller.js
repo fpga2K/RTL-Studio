@@ -56,6 +56,24 @@ function checkYosysAvailable(yosysPath) {
 }
 
 /**
+ * Check whether GHDL (prerequisite for VHDL linting and VHDL schematics) is available
+ * alongside yosys or on PATH.
+ */
+function checkGhdlAvailable(yosysPath) {
+  return new Promise((resolve) => {
+    const exe = process.platform === 'win32' ? 'ghdl.exe' : 'ghdl';
+    let ghdlBin = exe;
+    if (yosysPath && (path.isAbsolute(yosysPath) || yosysPath.includes(path.sep) || yosysPath.includes('/'))) {
+      const sibling = path.join(path.dirname(yosysPath), exe);
+      if (fs.existsSync(sibling)) ghdlBin = sibling;
+    }
+    execFile(ghdlBin, ['--version'], { timeout: 5000 }, (err) => {
+      resolve(!err);
+    });
+  });
+}
+
+/**
  * Search configured path, user home directory, PATH, and standard locations for an existing OSS CAD Suite install.
  */
 async function autoDetectExistingYosys(configuredPath) {
@@ -298,8 +316,8 @@ async function promptToolchainSetupIfNeeded(context, { getYosysPath, logger, onC
   }
 
   const message = detected
-    ? `RTL Studio toolchain is configured (${detected}). Reinstall OSS CAD Suite or point to a different location?`
-    : `RTL Studio requires OSS CAD Suite (yosys, slang, dot, ghdl). Install dependencies now (default: ${os.homedir()}/oss-cad-suite) or locate an existing installation?`;
+    ? `RTL Studio toolchain is configured (${detected}). Reinstall OSS CAD Suite (yosys, slang, dot, ghdl) or point to a different location?`
+    : `RTL Studio requires OSS CAD Suite (yosys, slang, dot, and ghdl for VHDL linting/schematics). Install dependencies now (default: ${os.homedir()}/oss-cad-suite) or locate an existing installation?`;
 
   const choice = await vscode.window.showInformationMessage(
     message,
@@ -334,6 +352,7 @@ module.exports = {
   getDefaultYosysPath,
   resolveEffectiveYosysPath,
   checkYosysAvailable,
+  checkGhdlAvailable,
   autoDetectExistingYosys,
   resolveYosysFromUserSelection,
   promptInstallDirectory,

@@ -8,12 +8,32 @@ $ErrorActionPreference = "Stop"
 
 $SuiteDir = Join-Path $InstallDir "oss-cad-suite"
 $YosysBin = Join-Path $SuiteDir "bin\yosys.exe"
+$GhdlBin = Join-Path $SuiteDir "bin\ghdl.exe"
+$GhdlPrefix = Join-Path $SuiteDir "lib\ghdl"
+
+function Verify-Ghdl {
+  if (Test-Path $GhdlBin) {
+    $ghdlVer = (& $GhdlBin --version | Select-Object -First 1)
+    Write-Host "[RTL Studio] GHDL (VHDL lint & schematics): $ghdlVer"
+    if (Test-Path $GhdlPrefix) {
+      $env:GHDL_PREFIX = $GhdlPrefix
+      try {
+        & $YosysBin -m ghdl -p "help ghdl" | Out-Null
+        Write-Host "[RTL Studio] Verified Yosys GHDL plugin (yosys -m ghdl) for VHDL schematics."
+      } catch {}
+    }
+    Write-Host "RTL_STUDIO_GHDL_PATH=$GhdlBin"
+  } else {
+    Write-Warning "[RTL Studio] GHDL not found at $GhdlBin. Install GHDL for VHDL linting and schematics."
+  }
+}
 
 if (-not $Force -and (Test-Path $YosysBin)) {
   try {
     & $YosysBin -V | Out-Null
     Write-Host "[RTL Studio] OSS CAD Suite is already installed at $SuiteDir"
     & $YosysBin -V
+    Verify-Ghdl
     Write-Host "RTL_STUDIO_YOSYS_PATH=$YosysBin"
     exit 0
   } catch {}
@@ -58,6 +78,7 @@ if ($WithVaporView -and (Get-Command code -ErrorAction SilentlyContinue)) {
   code --install-extension lramseyer.vaporview
 }
 
-Write-Host "[RTL Studio] Verifying installed toolchain:"
+Write-Host "[RTL Studio] Verifying installed toolchain (yosys, slang, dot, ghdl):"
 & $YosysBin -V
+Verify-Ghdl
 Write-Host "RTL_STUDIO_YOSYS_PATH=$YosysBin"

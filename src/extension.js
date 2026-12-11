@@ -12,6 +12,7 @@ const { HdlHierarchyProvider } = require('./hdlHierarchyView');
 const { RtlProjectManager } = require('./projectManager');
 const { RtlStudioLogger } = require('./logger');
 const { promptToolchainSetupIfNeeded, resolveEffectiveYosysPath } = require('./toolchainInstaller');
+const { checkForUpdates } = require('./autoUpdater');
 const {
   ProjectsTreeProvider,
   FilesLibrariesTreeProvider,
@@ -895,6 +896,9 @@ function activate(context) {
           await runBackgroundIndex();
         }
       });
+    }),
+    vscode.commands.registerCommand('rtlStudio.checkForUpdates', async () => {
+      await checkForUpdates(context, { logger, force: true });
     })
   ];
 
@@ -935,6 +939,9 @@ function activate(context) {
       }
     }).catch((err) => {
       if (logger) logger.error(`Toolchain setup check failed: ${err.message}`);
+    });
+    checkForUpdates(context, { logger }).catch((err) => {
+      if (logger) logger.warn(`Background update check failed: ${err.message}`);
     });
   });
 }

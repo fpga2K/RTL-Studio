@@ -39,10 +39,10 @@ RTL Studio relies on open-source HDL tools from the **YosysHQ OSS CAD Suite** fo
 | **Visual Studio Code** | `>= 1.80.0` | Extension host |
 | **[VaporView](https://marketplace.visualstudio.com/items?itemName=lramseyer.vaporview)** (`lramseyer.vaporview`) | Latest | Required VS Code extension for viewing `.fst`, `.vcd`, and `.ghw` simulation waveforms from **Testbenches - Output** |
 | **OSS CAD Suite** | `2026-12-08` (`darwin-arm64`) | Bundled HDL synthesis, AST, layout, and linting toolchain below |
-| — `yosys` (with built-in `read_slang`) | `0.71+218` | Synthesizable SystemVerilog/Verilog RTL elaboration |
-| — `slang` | `12.1.0` | Non-synthesizable testbench AST schematics & project-wide SV/Verilog linting |
+| — `yosys` (with `read_slang` & `-m ghdl`) | `0.71+218` | Synthesizable SystemVerilog/Verilog (`read_slang`) and VHDL (`-m ghdl`) RTL elaboration |
+| — `slang` | `12.1.0` | Non-synthesizable SV/Verilog testbench AST schematics & project-wide linting |
 | — `dot` (Graphviz) | Bundled in OSS CAD Suite | Landscape (`rankdir=LR`) schematic graph layout |
-| — `ghdl` | `7.0.0-dev` | Real-time VHDL (`--std=08`) syntax and semantic linting |
+| — `ghdl` (VHDL prerequisite) | `7.0.0-dev` | Required for VHDL (`--std=08`) linting, testbench checks, and `yosys -m ghdl` VHDL schematics |
 
 ### Automated Dependency Installation (OSS CAD Suite & VaporView)
 On first launch, RTL Studio checks whether `yosys` is already installed (configured path, `~/oss-cad-suite/bin/yosys`, `PATH`, or standard locations). If not found, it prompts you to either:

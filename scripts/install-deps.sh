@@ -52,11 +52,47 @@ esac
 
 SUITE_DIR="${INSTALL_DIR}/oss-cad-suite"
 YOSYS_BIN="${SUITE_DIR}/bin/yosys"
+GHDL_BIN="${SUITE_DIR}/bin/ghdl"
+GHDL_PREFIX_DIR="${SUITE_DIR}/lib/ghdl"
 
-# Check if already installed in target directory
+verify_ghdl() {
+  local ghdl_cmd=""
+  if [ -x "$GHDL_BIN" ] && "$GHDL_BIN" --version >/dev/null 2>&1; then
+    ghdl_cmd="$GHDL_BIN"
+  elif command -v ghdl >/dev/null 2>&1; then
+    ghdl_cmd="$(command -v ghdl)"
+  fi
+
+  if [ -z "$ghdl_cmd" ]; then
+    echo "[RTL Studio] GHDL not found in OSS CAD Suite; attempting package-manager install for VHDL support..."
+    if [ "$OS_TAG" = "darwin" ] && command -v brew >/dev/null 2>&1; then
+      brew install ghdl || true
+    elif [ "$OS_TAG" = "linux" ] && command -v apt-get >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ]; then
+      apt-get update -qq && apt-get install -y ghdl || true
+    fi
+    if command -v ghdl >/dev/null 2>&1; then
+      ghdl_cmd="$(command -v ghdl)"
+    fi
+  fi
+
+  if [ -n "$ghdl_cmd" ]; then
+    echo "[RTL Studio] GHDL (VHDL lint & schematics): $($ghdl_cmd --version | head -n 1)"
+    if [ -d "$GHDL_PREFIX_DIR" ]; then
+      if GHDL_PREFIX="$GHDL_PREFIX_DIR" "$YOSYS_BIN" -m ghdl -p "help ghdl" >/dev/null 2>&1; then
+        echo "[RTL Studio] Verified Yosys GHDL plugin (yosys -m ghdl) for VHDL schematics."
+      fi
+    fi
+    echo "RTL_STUDIO_GHDL_PATH=${ghdl_cmd}"
+  else
+    echo "[RTL Studio] Warning: GHDL was not found. Install GHDL (e.g. 'brew install ghdl' or 'sudo apt install ghdl') for VHDL linting and schematics." >&2
+  fi
+}
+
+# Check if already installed in target directory (verifies yosys and ghdl)
 if [ "$FORCE" -eq 0 ] && [ -x "$YOSYS_BIN" ] && "$YOSYS_BIN" -V >/dev/null 2>&1; then
   echo "[RTL Studio] OSS CAD Suite is already installed at ${SUITE_DIR}"
   "$YOSYS_BIN" -V
+  verify_ghdl
   echo "RTL_STUDIO_YOSYS_PATH=${YOSYS_BIN}"
   exit 0
 fi
@@ -174,6 +210,7 @@ if [ "$WITH_VAPORVIEW" -eq 1 ] && command -v code >/dev/null 2>&1; then
   code --install-extension lramseyer.vaporview || true
 fi
 
-echo "[RTL Studio] Verifying installed toolchain:"
+echo "[RTL Studio] Verifying installed toolchain (yosys, slang, dot, ghdl):"
 "$YOSYS_BIN" -V
+verify_ghdl
 echo "RTL_STUDIO_YOSYS_PATH=${YOSYS_BIN}"

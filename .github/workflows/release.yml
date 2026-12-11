@@ -1,0 +1,45 @@
+name: Build and Release VSIX
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Read version and build VSIX
+        id: build
+        run: |
+          VERSION=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          python3 build_vsix.py
+          echo "vsix=rtl-studio-${VERSION}.vsix" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.build.outputs.version }}"
+          VSIX="${{ steps.build.outputs.vsix }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$VSIX" --clobber
+          else
+            gh release create "$TAG" "$VSIX" \
+              --title "RTL Studio ${TAG}" \
+              --notes "Automated VSIX release for RTL Studio ${TAG}. See CHANGELOG.md for details."
+          fi
