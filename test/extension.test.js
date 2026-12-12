@@ -1313,3 +1313,27 @@ test('user settings changes are captured into the settings file', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('the settings-file template stays in sync with the settings schema', () => {
+  const settingsStore = require('../src/settingsStore');
+  const templatePath = path.join(EXT_ROOT, 'test', 'rtl-studio.test.example.json');
+  assert.ok(fs.existsSync(templatePath), 'test/rtl-studio.test.example.json should exist');
+
+  const doc = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
+  const settings = doc.settings;
+  assert.ok(settings && typeof settings === 'object', 'template needs a "settings" block');
+
+  // Every key the schema knows about must appear in the template, and no extras.
+  const expected = {
+    toolchain: [...settingsStore.TOOL_KEYS],
+    parameters: [...settingsStore.PARAM_BOOL_KEYS],
+    test: [...settingsStore.TEST_KEYS]
+  };
+  for (const [block, keys] of Object.entries(expected)) {
+    assert.ok(settings[block] && typeof settings[block] === 'object', `template needs a "${block}" block`);
+    assert.deepEqual(Object.keys(settings[block]).sort(), [...keys].sort(), `"${block}" keys drifted from the schema`);
+  }
+
+  // Normalizing the template must be a no-op, so the example is always usable.
+  assert.deepEqual(settingsStore.normalizeSettings(settings), settings);
+});

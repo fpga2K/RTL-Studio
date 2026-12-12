@@ -119,9 +119,11 @@ change. The file is the authoritative record of your configuration:
 }
 ```
 
-`toolchain` holds tool locations, `parameters` holds the product parameters, and `test`
-declares the files the automated test suites exercise. Entries the user never set are left
-out rather than written back as empty strings.
+`toolchain` holds tool locations and `parameters` holds the product parameters; the
+extension maintains both. The `test` block declares the files the automated test suites
+exercise and is the one part you declare yourself — start from
+[test/rtl-studio.test.example.json](test/rtl-studio.test.example.json). Entries the user
+never set are left out rather than written back as empty strings.
 
 ---
 

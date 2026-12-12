@@ -1,0 +1,31 @@
+{
+  "_comment": [
+    "Template for the RTL Studio settings file used by the automated test suites.",
+    "Copy it to your workspace as .rtl-studio.json, fill in the paths, then run:",
+    "  export RTL_STUDIO_CONFIG=/path/to/workspace/.rtl-studio.json",
+    "  node --test test/extension.test.js",
+    "The extension maintains `toolchain` and `parameters` itself; only the `test`",
+    "block has to be declared here, naming the files the suites exercise."
+  ],
+  "settings": {
+    "toolchain": {
+      "yosysPath": "/absolute/path/to/oss-cad-suite/bin/yosys",
+      "slangPath": "/absolute/path/to/oss-cad-suite/bin/slang",
+      "ghdlPath": "/absolute/path/to/oss-cad-suite/bin/ghdl",
+      "dotPath": "/absolute/path/to/oss-cad-suite/bin/dot"
+    },
+    "parameters": {
+      "enableLinting": true,
+      "lintOnOpen": true,
+      "showCodeLenses": true,
+      "hideClkRstByDefault": false
+    },
+    "test": {
+      "projectRoot": "/absolute/path/to/your/rtl-project",
+      "testbenchFile": "/absolute/path/to/your/rtl-project/tb/tb_top.sv",
+      "topFile": "/absolute/path/to/your/rtl-project/rtl/top.sv",
+      "packageFile": "/absolute/path/to/your/rtl-project/rtl/pkg.sv",
+      "muxFile": "/absolute/path/to/your/rtl-project/rtl/mux_decoder.sv"
+    }
+  }
+}
