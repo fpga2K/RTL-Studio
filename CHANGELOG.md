@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.12 — Schematic → Source Cross-Probing for VHDL
+- **Fix:** clicking a block in a VHDL schematic fell back to line 1 of the file. GHDL's Yosys plugin exports no `src` attributes, so the viewer had nothing to point at. `annotateVhdlSourceLocations()` in `src/yosysRunner.js` now back-annotates every element from the project sources:
+  - submodule instances → the instantiation site;
+  - primitives → the widest net the block drives;
+  - nets → the driving assignment, preferring the enclosing process header so the whole guard is visible.
+  Verified against `packet_arbiter_top.vhd`, where the counter logic now opens `Word_cnt_c0: process (clk312_5, reset) begin` instead of line 1.
+- **New module (`src/hdlSourceIndex.js`):** maps each identifier in a source file to its line and enclosing process; `HdlSourceIndex.find()` prefers the driving assignment, then the declaration, then an instance label. Real positions from `read_slang` are never overwritten.
+- **Docs:** `project-specs.md` gains §4.5 describing the cross-probing message contract, where positions come from per language, and the known limits (flattened constants, unnamed signals).
+- **Tests:** 25/25 Node tests (added back-annotation coverage and a process-preference unit test), 91/91 Playwright tests.
+
 ## 0.8.11 — Project Self-Test and Language Example Suites
 - **Self-test over the project's own SystemVerilog (`test/ui/mdp3-project.spec.js`):** Runs the full viewer behaviour set — rendering, block/net/port selection, clk/rst filtering, search, navigation, zoom/fit/pan, and SVG export — against the design files declared in `settings.test.designFiles`, so the suite exercises real project RTL instead of synthetic samples.
 - **Example VHDL suite (`test/ui/vhdl-example.spec.js`):** Four VHDL-2008 files in `test/fixtures/vhdl` (package, two submodules, top level) covering entity-level unit naming, submodule drill-down, and clk/rst classification.

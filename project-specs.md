@@ -11,11 +11,11 @@
 | **Display Name** | RTL Studio (HDL IDE + Schematic Viewer) |
 | **Package Name** | `rtl-studio` |
 | **Publisher** | `2siliconai` |
-| **Repository Directory** | `/Users/manojv/Documents/RTL-Studio` |
+| **Repository Directory** | `/Users/manojv/Documents/git_repos/RTL-Studio` |
 | **Git Remote** | `https://github.com/fpga2K/RTL-Studio.git` (branch: `main`) |
 | **License** | MIT |
 | **VS Code Engine** | `^1.80.0` |
-| **Current Version** | `0.8.5` (local working tree; `origin/main` HEAD is `8d3c084` at `0.8.4`) |
+| **Current Version** | `0.8.12` |
 | **Runtime npm Dependencies** | **Zero** (no `dependencies` or `node_modules`; pure Node.js built-ins + `vscode` API) |
 | **Extension Dependency** | `lramseyer.vaporview` (for `.fst`, `.vcd`, `.ghw` waveform viewing) |
 
@@ -25,7 +25,7 @@ RTL Studio is a VS Code IDE extension and interactive schematic viewer for **Sys
 - Project-wide asynchronous HDL indexing and 13 VS Code language providers (Go to Definition/Declaration/Implementation, Find References, Hover, Document/Workspace Symbols, Document Highlight, Rename, Autocomplete with auto-instantiation snippets, Signature Help, CodeLens, Folding, Formatting).
 - Real-time debounced linting via `slang` (SV/Verilog) and `ghdl -s --std=08 -fsynopsys` (VHDL, project-wide).
 - Interactive landscape RTL and testbench schematics rendered as SVG in a VS Code webview, powered by Yosys (`read_slang` / `-m slang` / `read_verilog -sv` for SV/Verilog, `yosys -m ghdl` for VHDL), standalone `slang --ast-json` and VHDL structural fallbacks for non-synthesizable testbenches, and Graphviz `dot` (`rankdir=LR`).
-- Bidirectional source-code cross-probing, hierarchy drill-down with Mouse Back/Forward history, VCC/GND/Constant blocks, IEEE electrical gate symbols, clock/reset net filtering, and SVG export.
+- Bidirectional source-code cross-probing (see §4.5), hierarchy drill-down with Mouse Back/Forward history, VCC/GND/Constant blocks, IEEE electrical gate symbols, clock/reset net filtering, and SVG export.
 - Dedicated **RTL Studio** Activity Bar sidebar (Projects, Sources & Libraries, Design Hierarchy with top-level selection & search, Watchers, Tasks, Testbenches, Testbenches Output with VaporView waveform launch, and Extension Settings & Configuration).
 - Automated cross-platform OSS CAD Suite + GHDL installer (`scripts/install-deps.sh`, `scripts/install-deps.ps1`, `src/toolchainInstaller.js`) and a built-in GitHub Releases auto-updater (`src/autoUpdater.js`).
 
@@ -80,11 +80,12 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `src/projectManager.js` | ~16 KB | Manages `.rtl-studio.json` workspace configuration: projects, RTL source folders, named HDL libraries (`rtl`, `tb`, `work`, custom), `filelist.f` import/export, persistent `topModule` (`getTopModule`/`setTopModule`), watchers, testbench run results, and `.fst`/`.vcd`/`.ghw` waveform auto-discovery. |
 | `src/vhdlTbRunner.js` | ~15 KB | Structural/testbench schematic fallback for non-synthesizable VHDL testbenches (`elaborateVhdlTestbench`). Parses VHDL component/entity `port map` instantiations, processes (clock gen, stimulus, monitor), and signal nets; attaches `defSrc` to DUTs so double-clicking dives into RTL. |
 | `src/settingsStore.js` | ~5 KB | Single source of truth for locations and parameters. Reads/writes the `settings` block of `.rtl-studio.json` (`toolchain`, `parameters`, `test`), merges partial updates without dropping other entries, and normalizes unknown keys. |
+| `src/hdlSourceIndex.js` | ~4 KB | Back-annotation of schematic elements to source lines for designs whose toolchain exports no positions (GHDL). `indexFile()` maps every identifier to a line and records its enclosing process; `HdlSourceIndex.find()` prefers the driving assignment, then the declaration, then an instance label. |
 | `src/toolPaths.js` | ~4 KB | Pure (no `vscode` import) toolchain path resolver shared by the extension and both test suites: `resolveToolPath` / `resolveToolchain` / `toolCandidates` / `buildToolEnv` / `expandHome`. Resolution order is the tool's own `rtlSchematic.*Path` setting, then the sibling of `rtlSchematic.yosysPath`, then well-known install dirs under the home folder, then `PATH`. No machine-specific absolute path appears in any source file. |
 | `src/toolchainInstaller.js` | ~13 KB | Cross-platform OSS CAD Suite path resolution (`~/oss-cad-suite/bin/yosys` default), auto-detection across common install locations, `checkYosysAvailable`, `checkGhdlAvailable`, interactive folder picker, and automated execution of `scripts/install-deps.sh` / `.ps1`. |
 | `src/autoUpdater.js` | ~11 KB | 24h throttled GitHub update checker (`checkForUpdates`). Queries GitHub Releases API for `fpga2K/RTL-Studio` (with `main` branch `package.json` fallback), downloads `.vsix` asset (or builds from source archive via `build_vsix.py`), and installs it into VS Code with a reload prompt. |
 | `src/hdlHierarchyView.js` | ~6.5 KB | `HdlHierarchyProvider` TreeDataProvider for the **Hierarchy** sidebar view. Computes root design units, supports persistent top-level selection (hides all other roots, expands selected top with green `pass-filled` icon + `(Top)` badge), supports `searchQuery` filtering and `getSearchableUnits()`. |
-| `src/hdlDiagnostics.js` | ~6.4 KB | Debounced real-time linting (`HdlDiagnosticsManager`): runs `slang` for SV/Verilog and `ghdl -s --std=08 -fsynopsys` for VHDL, parses compiler diagnostics into VS Code `DiagnosticCollection` entries, and maps errors/warnings back to exact file lines. |
+| `src/hdlDiagnostics.js` | ~6.5 KB | Debounced real-time linting (`HdlDiagnosticsManager`): runs `slang` for SV/Verilog and `ghdl -s --std=08 -fsynopsys` for VHDL, parses compiler diagnostics into VS Code `DiagnosticCollection` entries, and maps errors/warnings back to exact file lines. |
 | `src/logger.js` | ~1.6 KB | Timestamped `RTL Studio` VS Code Output Channel wrapper (`info`, `warn`, `error`, `cmd`, `raw`). Every CLI invocation (`yosys`, `slang`, `ghdl`, `dot`) is logged here. |
 
 ### Assets, Grammars, Scripts & Tests
@@ -100,9 +101,9 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `scripts/install-deps.sh` | macOS/Linux installer: downloads OSS CAD Suite (arm64/x64), checks/installs `ghdl` (Homebrew/apt fallback if missing), optionally installs `lramseyer.vaporview`. |
 | `scripts/install-deps.ps1` | Windows PowerShell installer: downloads OSS CAD Suite, verifies `yosys`/`slang`/`dot`/`ghdl`, optionally installs VaporView. |
 | `scripts/bump.sh` | Executable release helper: bumps `package.json` (`--patch`/`--minor`/`--major` or explicit version), runs `python3 build_vsix.py`, commits, pushes to `origin/main`, and optionally installs into VS Code (`--install`). |
-| `test/extension.test.js` (~49 KB) | Automated `node:test` suite (23 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
+| `test/extension.test.js` (~49 KB) | Automated `node:test` suite (25 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
 | `test/rtl-studio.test.example.json` | Checked-in template of the settings file (`toolchain`, `parameters`, `test`), kept in sync with `settingsStore` by a test. |
-| `test/ui/` (~90 KB) | Four Playwright suites (90 browser tests) over the schematic webview: `schematic-viewer.spec.js` (52 core viewer tests), `mdp3-project.spec.js` (self-test over the declared SystemVerilog design files), `vhdl-example.spec.js` and `verilog-example.spec.js` (language examples), plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `viewer-helpers.js` (shared interaction primitives), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. Reads every location and parameter from the settings file named by `RTL_STUDIO_CONFIG` via `test/testEnv.js`. |
+| `test/ui/` (~90 KB) | Four Playwright suites (91 browser tests) over the schematic webview: `schematic-viewer.spec.js` (52 core viewer tests), `mdp3-project.spec.js` (self-test over the declared SystemVerilog design files), `vhdl-example.spec.js` and `verilog-example.spec.js` (language examples), plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `viewer-helpers.js` (shared interaction primitives), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. Reads every location and parameter from the settings file named by `RTL_STUDIO_CONFIG` via `test/testEnv.js`. |
 | `test/fixtures/vhdl/`, `test/fixtures/verilog/` | Checked-in example designs for the language suites: four VHDL-2008 files (package, two submodules, top level) and three Verilog-2001 files (parameterised adder, synchroniser, top level). |
 
 ---
@@ -157,6 +158,31 @@ When the user triggers **Open Schematic** (editor title bar, CodeLens, context m
 - **SV/Verilog:** runs `slang` with project include dirs and file list; parses `file:line:col: error|warning: msg`.
 - **VHDL:** runs `ghdl -s --std=08 -fsynopsys` over the project's VHDL sources (with `GHDL_PREFIX` env); parses `file:line:col: error|warning: msg` and attributes each diagnostic to its own file.
 - Diagnostics are published to VS Code's Problems panel and cleared/updated cleanly per file.
+
+### 4.5 Schematic ↔ Source Cross-Probing (`media/webview.js`, `src/extension.js`)
+
+**Behavior:** clicking any part of a schematic opens the source that produced it.
+
+| Click | Webview posts | Extension reveals |
+| :--- | :--- | :--- |
+| A block | `selectBlock { id }` | `block.src[0]` (falls back to `defSrc`, then `moduleSrc`) |
+| A net | `selectNet { id }` | `net.src[0]`; if absent, the source location of the net's driver (top port or block) |
+| A port | `selectPort { id }` | the port's declaration line |
+| Double-click a submodule | `diveSubmodule { id }` | re-elaborates the submodule entity/module instead of opening source |
+
+If no location can be resolved the extension shows *"No source location recorded for `<name>`."* rather than opening the wrong file.
+
+**Where the positions come from — this differs by language and is the main source of confusion:**
+
+- **SystemVerilog / Verilog:** `read_slang` exports a `src` attribute on every cell and module, so `parseSrcAttr()` yields exact line/column ranges. Cross-probing is exact.
+- **VHDL:** GHDL's Yosys plugin exports **no `src` attributes at all** (neither on cells nor on the module). Without back-annotation every click fell back to `moduleSrc`, i.e. line 1 of the file — which is why `packet_arbiter_top.vhd` appeared broken.
+  `annotateVhdlSourceLocations()` in `src/yosysRunner.js` therefore resolves each element from the project sources via `src/hdlSourceIndex.js`:
+  1. **Submodule instances** → the instantiation site (`u_x : entity work.foo`, `foo u_x (`).
+  2. **Primitives** → the source of the widest net the block drives (falling back to a net it sinks into).
+  3. **Nets** → the driving assignment (`name <= …` / `assign name = …`), preferring the enclosing **process header** so the whole guard is visible; otherwise the declaration.
+  Real positions are never overwritten, and only VHDL graphs are annotated.
+
+**Limits:** cells GHDL flattens away (VCC/GND constants, and primitives whose connected signals are unnamed) may still have no location — the viewer then reports that no location is recorded. This is a limitation of the GHDL plugin, not of the viewer.
 
 ---
 
@@ -239,7 +265,7 @@ node --test test/extension.test.js
 `test/rtl-studio.test.example.json` is a checked-in template of that file. Copy it, fill in
 the absolute paths, and point `RTL_STUDIO_CONFIG` at the copy.
 
-- **Expected result:** **23/23 passing**. `RTL_STUDIO_CONFIG` is the only input the suite takes: every tool location and file path comes from that file's `settings.toolchain` and `settings.test` blocks (see `test/testEnv.js`). A missing entry fails with a message naming the exact key instead of falling back to a guessed location.
+- **Expected result:** **25/25 passing**. `RTL_STUDIO_CONFIG` is the only input the suite takes: every tool location and file path comes from that file's `settings.toolchain` and `settings.test` blocks (see `test/testEnv.js`). A missing entry fails with a message naming the exact key instead of falling back to a guessed location.
 - **Sandboxed agent shell note:** If an agent's shell sandbox lacks read/exec access to `~/Documents/oss-cad-suite`, the tests that spawn `yosys`/`slang`/`ghdl` fail with `EPERM`, while the pure-JS tests pass. Always verify the full suite in an unsandboxed Terminal when touching `yosysRunner.js`, `slangTbRunner.js`, `vhdlTbRunner.js`, or `hdlDiagnostics.js`.
 
 ### Running the Schematic Viewer UI Tests (Playwright)
@@ -249,7 +275,7 @@ The webview (`media/webview.js`) is tested in a real Chromium browser:
 cd test/ui
 npm install                 # installs @playwright/test (test-only; runtime deps stay zero)
 npx playwright install chromium
-npx playwright test        # 90 UI tests across four suites
+npx playwright test        # 91 UI tests across four suites
 node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elaboration
 ```
 

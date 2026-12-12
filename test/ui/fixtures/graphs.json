@@ -8,7 +8,7 @@
       "endLine": 1,
       "endCol": 8
     },
-    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-fixtures-QYV7P0/sv",
+    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-fixtures-4r1aMe/sv",
     "projectFiles": [
       "and_gate.sv",
       "cmp_logic.sv",
@@ -2549,7 +2549,7 @@
       "endLine": 1,
       "endCol": 1
     },
-    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-fixtures-QYV7P0/vhdl",
+    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-fixtures-4r1aMe/vhdl",
     "projectFiles": [
       "mux_pkg.vhd",
       "mux_reg.ent.vhd",
@@ -2629,7 +2629,16 @@
         "type": "$dff",
         "isSubmodule": false,
         "symbolKind": "dff",
-        "src": [],
+        "src": [
+          {
+            "file": "mux_reg.bhv.vhd",
+            "startLine": 10,
+            "startCol": 9,
+            "endLine": 10,
+            "endCol": 34,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -2968,7 +2977,16 @@
         ],
         "width": 8,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "mux_reg.bhv.vhd",
+            "startLine": 10,
+            "startCol": 9,
+            "endLine": 10,
+            "endCol": 34,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell::10",
           "portName": "Q",
@@ -3150,7 +3168,7 @@
       "endLine": 1,
       "endCol": 1
     },
-    "projectRoot": "rtl-studio-fixtures-QYV7P0",
+    "projectRoot": "rtl-studio-fixtures-4r1aMe",
     "projectFiles": [
       "mux_pkg.vhd",
       "legacy_pkg.vhd",
@@ -3247,7 +3265,16 @@
         "type": "$add",
         "isSubmodule": false,
         "symbolKind": "arith",
-        "src": [],
+        "src": [
+          {
+            "file": "legacy_top_arch.vhd",
+            "startLine": 27,
+            "startCol": 3,
+            "endLine": 27,
+            "endCol": 29,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -3306,7 +3333,16 @@
         "type": "legacy_counter_Brtl",
         "isSubmodule": true,
         "symbolKind": "submodule",
-        "src": [],
+        "src": [
+          {
+            "file": "legacy_top_arch.vhd",
+            "startLine": 17,
+            "startCol": 10,
+            "endLine": 17,
+            "endCol": 47,
+            "container": null
+          }
+        ],
         "defSrc": {
           "file": "legacy_counter_ent.vhd",
           "startLine": 6,
@@ -3437,7 +3473,16 @@
         ],
         "width": 8,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "legacy_top_arch.vhd",
+            "startLine": 27,
+            "startCol": 3,
+            "endLine": 27,
+            "endCol": 29,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell::11",
           "portName": "Y",
@@ -3460,7 +3505,16 @@
         ],
         "width": 8,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "legacy_top_arch.vhd",
+            "startLine": 17,
+            "startCol": 10,
+            "endLine": 17,
+            "endCol": 47,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell:u_cnt",
           "portName": "count",
@@ -3558,7 +3612,7 @@
       "endLine": 1,
       "endCol": 1
     },
-    "projectRoot": "rtl-studio-fixtures-QYV7P0",
+    "projectRoot": "rtl-studio-fixtures-4r1aMe",
     "projectFiles": [
       "dsp_pkg.vhd",
       "mux_pkg.vhd",
@@ -3789,7 +3843,16 @@
         "type": "$dff",
         "isSubmodule": false,
         "symbolKind": "dff",
-        "src": [],
+        "src": [
+          {
+            "file": "dsp_top_arch.vhd",
+            "startLine": 32,
+            "startCol": 9,
+            "endLine": 32,
+            "endCol": 22,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -3827,7 +3890,16 @@
         "type": "$dff",
         "isSubmodule": false,
         "symbolKind": "dff",
-        "src": [],
+        "src": [
+          {
+            "file": "dsp_top_arch.vhd",
+            "startLine": 31,
+            "startCol": 9,
+            "endLine": 31,
+            "endCol": 20,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -3865,7 +3937,16 @@
         "type": "$and",
         "isSubmodule": false,
         "symbolKind": "and",
-        "src": [],
+        "src": [
+          {
+            "file": "dsp_top_arch.vhd",
+            "startLine": 31,
+            "startCol": 9,
+            "endLine": 31,
+            "endCol": 20,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -3903,7 +3984,16 @@
         "type": "accumulator_Brtl",
         "isSubmodule": true,
         "symbolKind": "submodule",
-        "src": [],
+        "src": [
+          {
+            "file": "dsp_top_arch.vhd",
+            "startLine": 15,
+            "startCol": 10,
+            "endLine": 15,
+            "endCol": 47,
+            "container": null
+          }
+        ],
         "defSrc": {
           "file": "acc_ent.vhd",
           "startLine": 4,
@@ -4150,7 +4240,16 @@
         ],
         "width": 1,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "dsp_top_arch.vhd",
+            "startLine": 32,
+            "startCol": 9,
+            "endLine": 32,
+            "endCol": 22,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell::16",
           "portName": "Q",
@@ -4173,7 +4272,16 @@
         ],
         "width": 1,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "dsp_top_arch.vhd",
+            "startLine": 31,
+            "startCol": 9,
+            "endLine": 31,
+            "endCol": 20,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell::17",
           "portName": "Q",
@@ -4217,7 +4325,16 @@
         ],
         "width": 8,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "dsp_top_arch.vhd",
+            "startLine": 15,
+            "startCol": 10,
+            "endLine": 15,
+            "endCol": 47,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell:u_acc",
           "portName": "q",
@@ -4382,7 +4499,7 @@
       "endLine": 4,
       "endCol": 1
     },
-    "projectRoot": "rtl-studio-fixtures-QYV7P0",
+    "projectRoot": "rtl-studio-fixtures-4r1aMe",
     "projectFiles": [
       "mux_pkg.vhd",
       "mux_pkg.vhd",
@@ -4734,7 +4851,7 @@
       "endLine": 1,
       "endCol": 1
     },
-    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-example-ZIYqrd",
+    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-example-9Q3RB1",
     "projectFiles": [
       "counter_pkg.vhd",
       "arbiter.vhd",
@@ -4860,7 +4977,16 @@
         "type": "$add",
         "isSubmodule": false,
         "symbolKind": "arith",
-        "src": [],
+        "src": [
+          {
+            "file": "top.vhd",
+            "startLine": 48,
+            "startCol": 9,
+            "endLine": 48,
+            "endCol": 32,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -4919,7 +5045,16 @@
         "type": "$mux",
         "isSubmodule": false,
         "symbolKind": "mux",
-        "src": [],
+        "src": [
+          {
+            "file": "top.vhd",
+            "startLine": 48,
+            "startCol": 9,
+            "endLine": 48,
+            "endCol": 32,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -5008,7 +5143,16 @@
         "type": "$mux",
         "isSubmodule": false,
         "symbolKind": "mux",
-        "src": [],
+        "src": [
+          {
+            "file": "top.vhd",
+            "startLine": 58,
+            "startCol": 3,
+            "endLine": 58,
+            "endCol": 19,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -5218,7 +5362,16 @@
         "type": "$dff",
         "isSubmodule": false,
         "symbolKind": "dff",
-        "src": [],
+        "src": [
+          {
+            "file": "top.vhd",
+            "startLine": 48,
+            "startCol": 9,
+            "endLine": 48,
+            "endCol": 32,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -5270,7 +5423,16 @@
         "type": "$dff",
         "isSubmodule": false,
         "symbolKind": "dff",
-        "src": [],
+        "src": [
+          {
+            "file": "top.vhd",
+            "startLine": 58,
+            "startCol": 3,
+            "endLine": 58,
+            "endCol": 19,
+            "container": null
+          }
+        ],
         "defSrc": null,
         "inputs": [
           {
@@ -5308,7 +5470,16 @@
         "type": "arbiter_Brtl",
         "isSubmodule": true,
         "symbolKind": "submodule",
-        "src": [],
+        "src": [
+          {
+            "file": "top.vhd",
+            "startLine": 35,
+            "startCol": 3,
+            "endLine": 35,
+            "endCol": 34,
+            "container": null
+          }
+        ],
         "defSrc": {
           "file": "arbiter.vhd",
           "startLine": 6,
@@ -5604,7 +5775,16 @@
         ],
         "width": 8,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "top.vhd",
+            "startLine": 48,
+            "startCol": 9,
+            "endLine": 48,
+            "endCol": 32,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell::23",
           "portName": "Q",
@@ -5639,7 +5819,16 @@
         ],
         "width": 1,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "top.vhd",
+            "startLine": 58,
+            "startCol": 3,
+            "endLine": 58,
+            "endCol": 19,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell::24",
           "portName": "Q",
@@ -5668,7 +5857,16 @@
         ],
         "width": 1,
         "isClkRst": false,
-        "src": [],
+        "src": [
+          {
+            "file": "arbiter.vhd",
+            "startLine": 39,
+            "startCol": 9,
+            "endLine": 39,
+            "endCol": 24,
+            "container": null
+          }
+        ],
         "driver": {
           "nodeId": "cell:u_arbiter",
           "portName": "granted",
@@ -5910,7 +6108,7 @@
       "endLine": 2,
       "endCol": 8
     },
-    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-example-CqT6TG",
+    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-example-TO0sVU",
     "projectFiles": [
       "adder.v",
       "ff_sync.v",

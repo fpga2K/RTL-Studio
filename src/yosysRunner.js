@@ -7,6 +7,7 @@ const path = require('path');
 const { elaborateTestbenchWithSlang } = require('./slangTbRunner');
 const { elaborateVhdlTestbench } = require('./vhdlTbRunner');
 const toolPaths = require('./toolPaths');
+const { HdlSourceIndex } = require('./hdlSourceIndex');
 
 const VHDL_EXTS = new Set(['.vhd', '.vhdl', '.vho', '.vht']);
 
@@ -15,6 +16,59 @@ const VHDL_EXTS = new Set(['.vhd', '.vhdl', '.vho', '.vht']);
  * Used to cross-probe submodule definitions, which GHDL exports as
  * `<entity>_B<architecture>` module names without `src` attributes.
  */
+/**
+ * Fill in `src` for VHDL nets and blocks from the project sources.
+ *
+ * `read_slang` exports a position per cell; GHDL exports none, so the graph would
+ * otherwise have no way to answer "which part of the source produced this logic".
+ * Real positions are never overwritten.
+ */
+function annotateVhdlSourceLocations(nets, blocks, projectFiles) {
+  const index = new HdlSourceIndex(projectFiles);
+
+  for (const net of nets) {
+    if (net.src && net.src.length > 0) continue;
+    for (const name of [net.name, ...(net.aliases || [])]) {
+      const loc = index.find(name);
+      if (loc) {
+        net.src = [loc];
+        break;
+      }
+    }
+  }
+
+  // Map each block to the nets it drives and the nets it sinks into, so a primitive
+  // can be resolved through a signal it is actually connected to.
+  const drivenBy = new Map();
+  const sunkInto = new Map();
+  const push = (map, blockId, net) => {
+    if (!blockId || !net.src || net.src.length === 0) return;
+    if (!map.has(blockId)) map.set(blockId, []);
+    map.get(blockId).push(net);
+  };
+  for (const net of nets) {
+    if (net.driver) push(drivenBy, net.driver.nodeId, net);
+    for (const sink of net.sinks || []) push(sunkInto, sink.nodeId, net);
+  }
+
+  // Widest first: a bus net names a signal more specifically than a single-bit flag.
+  const byWidth = (a, b) => b.width - a.width;
+
+  for (const block of blocks) {
+    if (block.src && block.src.length > 0) continue;
+    if (block.isSubmodule) {
+      // Prefer the instantiation site: that is the line the user clicked through from.
+      const inst = index.findInstance(block.name);
+      if (inst) {
+        block.src = [inst];
+        continue;
+      }
+    }
+    const candidates = [...(drivenBy.get(block.id) || []), ...(sunkInto.get(block.id) || [])].sort(byWidth);
+    if (candidates.length > 0) block.src = [candidates[0].src[0]];
+  }
+}
+
 function findVhdlEntityDefSrc(entityName, projectFiles) {
   if (!entityName) return null;
   const escaped = String(entityName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -903,6 +957,12 @@ function buildGraphModel(yosysJson, topName, projectRoot, projectFiles, vhdlMode
       id: `net:${netIdx++}`,
       ...cn
     });
+  }
+
+  // GHDL's Yosys plugin exports no `src` attributes, so back-annotate nets and blocks
+  // from the project sources; otherwise every click falls back to line 1 of the file.
+  if (vhdlMode) {
+    annotateVhdlSourceLocations(nets, blocks, projectFiles);
   }
 
   const modSrc = parseSrcAttr(topMod.attributes && topMod.attributes.src, projectRoot);

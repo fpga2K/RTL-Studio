@@ -127,6 +127,27 @@ test.describe('VHDL examples — entity elaboration', () => {
     expect(await inspectorText(page)).toContain(`Block: ${submodule.displayName || submodule.name}`);
   });
 
+  test('clicking a block posts a source location that resolves inside the design', async ({ page }) => {
+    await open(page);
+
+    // GHDL exports no source positions, so the viewer's cross-probe relies on
+    // back-annotation. Every resolved location must point into a real source file.
+    const locations = graph.blocks
+      .filter(b => b.src && b.src.length > 0)
+      .map(b => ({ name: b.name, file: b.src[0].file, line: b.src[0].startLine }));
+    expect(locations.length, 'VHDL blocks should be back-annotated to a source line').toBeGreaterThan(0);
+    for (const loc of locations) {
+      expect(loc.line, `${loc.name} should resolve to a real line`).toBeGreaterThan(0);
+    }
+
+    // The selection message carries the block id; the extension resolves the location.
+    const block = graph.blocks.find(b => b.src && b.src.length > 0);
+    await clickSvgElement(page, `.block-group[data-id="${block.id}"]`);
+    await settle(page);
+    const select = (await messages(page)).find(m => m.type === 'selectBlock');
+    expect(select.id).toBe(block.id);
+  });
+
   test('the clk/rst toggle hides clock and reset nets', async ({ page }) => {
     await open(page);
 

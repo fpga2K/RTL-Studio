@@ -1386,3 +1386,93 @@ test('SystemVerilog lint reports diagnostics and passes only supported slang fla
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('VHDL schematic elements are back-annotated to source when the toolchain omits positions', async () => {
+  testEnv.requireToolchain();
+
+  const { elaborateModule } = require('../src/yosysRunner');
+  const { HdlSourceIndex } = require('../src/hdlSourceIndex');
+  const exampleDir = path.join(EXT_ROOT, 'test', 'fixtures', 'vhdl');
+  const topFile = path.join(exampleDir, 'top.vhd');
+  const fileLines = fs.readFileSync(topFile, 'utf8').split(/\r?\n/);
+
+  const graph = await elaborateModule({
+    yosysPath: F.YOSYS_BIN,
+    targetFile: topFile,
+    topModule: 'counter_top',
+    toolchain: testEnv.toolchain
+  });
+
+  // GHDL exports no `src` attributes, so every resolved location must come from the
+  // back-annotation and point into a real source file at a real line.
+  const resolved = graph.blocks.filter(b => b.src && b.src.length > 0);
+  assert.ok(resolved.length > 0, 'VHDL blocks should be back-annotated to a source line');
+
+  for (const block of resolved) {
+    const loc = block.src[0];
+    assert.ok(fs.existsSync(loc.file), `${block.name} points at a missing file: ${loc.file}`);
+    assert.ok(loc.startLine >= 1 && loc.startLine <= fileLines.length,
+      `${block.name} points at line ${loc.startLine} outside the file`);
+  }
+
+  // Submodule instances resolve to their instantiation site in the top-level file.
+  const instance = graph.blocks.find(b => b.isSubmodule && b.src && b.src.length > 0);
+  if (instance) {
+    const index = new HdlSourceIndex(graph.projectFiles.map(f => path.isAbsolute(f) ? f : path.join(path.dirname(topFile), f)));
+    const atInstance = index.findInstance(instance.name);
+    assert.ok(atInstance, `expected an instantiation site for ${instance.name}`);
+    assert.equal(instance.src[0].file, atInstance.file);
+    assert.equal(instance.src[0].startLine, atInstance.startLine);
+  }
+
+  // Clicking a clocked block opens the process that drives it, not line 1.
+  const clkBlock = graph.blocks.find(b => b.type === '$adff' || b.type === '$dff');
+  if (clkBlock && clkBlock.src && clkBlock.src.length > 0) {
+    const line = fileLines[clkBlock.src[0].startLine - 1];
+    assert.ok(line.trim().length > 0, 'the attributed line should not be blank');
+    assert.notEqual(clkBlock.src[0].startLine, 1, 'must not fall back to line 1');
+  }
+});
+
+test('VHDL source back-annotation prefers the driving process over an earlier assignment', () => {
+  const { HdlSourceIndex } = require('../src/hdlSourceIndex');
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'rtl-srcidx-'));
+  try {
+    const file = path.join(tmp, 't.vhd');
+    fs.writeFileSync(file, [
+      'library IEEE;',
+      'use IEEE.STD_LOGIC_1164.ALL;',
+      '',
+      'entity t is end entity t;',
+      '',
+      'architecture rtl of t is',
+      '  signal cnt : integer range 0 to 7 := 0;',
+      'begin',
+      '  p_cnt: process (clk) begin',
+      '    if rising_edge(clk) then',
+      '      cnt <= cnt + 1;',
+      '    end if;',
+      '  end process;',
+      'end architecture rtl;',
+      ''
+    ].join('\n'));
+
+    const index = new HdlSourceIndex([file]);
+    const loc = index.find('cnt');
+    assert.ok(loc, 'cnt should resolve');
+    // The driving assignment lives inside the process; the annotation opens the
+    // process header so the whole guard is visible.
+    assert.equal(loc.startLine, 9, 'should open the enclosing process header');
+    assert.ok(loc.file.endsWith('t.vhd'));
+
+    // A multi-name declaration resolves each name.
+    const multi = path.join(tmp, 'multi.vhd');
+    fs.writeFileSync(multi, 'library IEEE;\nuse IEEE.STD_LOGIC_1164.ALL;\nentity m is end entity m;\narchitecture rtl of m is\n  signal a, bcd : std_logic;\nbegin\nend architecture rtl;\n');
+    const multiIdx = new HdlSourceIndex([multi]);
+    assert.ok(multiIdx.find('a'), 'first declared name should resolve');
+    assert.ok(multiIdx.find('bcd'), 'second declared name should resolve');
+    assert.ok(!multiIdx.find('signal'), 'the keyword must not be indexed as a name');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
