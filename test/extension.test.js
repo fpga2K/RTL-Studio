@@ -1476,3 +1476,53 @@ test('VHDL source back-annotation prefers the driving process over an earlier as
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('hierarchy view declares its commands and renders selectable top-level nodes', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8'));
+  const declared = new Set(pkg.contributes.commands.map(c => c.command));
+  const registered = [...harness.commands.keys()];
+
+  // A command registered in JS but absent from package.json never shows a button.
+  const hierCmds = registered.filter(c => c.startsWith('rtlSchematic.') && (/Hierarchy/.test(c)));
+  assert.ok(hierCmds.length > 0, 'hierarchy commands should be registered');
+  for (const cmd of hierCmds) {
+    assert.ok(declared.has(cmd), `${cmd} is registered in JS but not declared in package.json`);
+  }
+
+  // The search button belongs in the view title bar, the checkmark next to units.
+  const title = pkg.contributes.menus['view/title'];
+  assert.ok(
+    title.some(m => m.command === 'rtlSchematic.searchHierarchy' && m.when === 'view == rtlSchematic.hierarchyView'),
+    'searchHierarchy should appear in the Hierarchy view title bar'
+  );
+  const ctx = pkg.contributes.menus['view/item/context'];
+  assert.ok(
+    ctx.some(m => m.command === 'rtlSchematic.setHierarchyTop' && m.when.includes('selectedTopUnit')),
+    'setHierarchyTop should be available on the selected top unit too'
+  );
+  assert.ok(
+    ctx.some(m => m.command === 'rtlSchematic.clearHierarchyTop'),
+    'clearHierarchyTop should be reachable from the context menu'
+  );
+
+  // Behaviour: selecting a top level shows a single "(Top)" root, clearing restores all.
+  const { HdlProjectIndex } = require('../src/hdlIndex');
+  const { HdlHierarchyProvider } = require('../src/hdlHierarchyView');
+  const idx = new HdlProjectIndex();
+  idx.indexFileText('/tmp/v/hier_probe_top.v', 'module tb_top;\n  sub_a u_a ();\nendmodule\nmodule sub_a;\nendmodule\n');
+  const prov = new HdlHierarchyProvider(idx, null);
+
+  const roots = prov.getTreeItem(prov.getChildren()[0]).label;
+  assert.equal(roots, 'tb_top', 'only the non-instantiated module is a root');
+
+  prov.setTopModule('sub_a');
+  const selected = prov.getChildren();
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].contextValue, 'selectedTopUnit');
+  assert.equal(selected[0].description, '(Top)');
+
+  // A search that matches nothing must not blank the view.
+  prov.clearTopModule();
+  prov.setSearchQuery('no_such_module_name');
+  assert.ok(prov.getChildren().length > 0, 'an unmatched search should fall back to all units');
+});

@@ -15,7 +15,7 @@
 | **Git Remote** | `https://github.com/fpga2K/RTL-Studio.git` (branch: `main`) |
 | **License** | MIT |
 | **VS Code Engine** | `^1.80.0` |
-| **Current Version** | `0.8.12` |
+| **Current Version** | `0.8.13` |
 | **Runtime npm Dependencies** | **Zero** (no `dependencies` or `node_modules`; pure Node.js built-ins + `vscode` API) |
 | **Extension Dependency** | `lramseyer.vaporview` (for `.fst`, `.vcd`, `.ghw` waveform viewing) |
 
@@ -101,7 +101,7 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `scripts/install-deps.sh` | macOS/Linux installer: downloads OSS CAD Suite (arm64/x64), checks/installs `ghdl` (Homebrew/apt fallback if missing), optionally installs `lramseyer.vaporview`. |
 | `scripts/install-deps.ps1` | Windows PowerShell installer: downloads OSS CAD Suite, verifies `yosys`/`slang`/`dot`/`ghdl`, optionally installs VaporView. |
 | `scripts/bump.sh` | Executable release helper: bumps `package.json` (`--patch`/`--minor`/`--major` or explicit version), runs `python3 build_vsix.py`, commits, pushes to `origin/main`, and optionally installs into VS Code (`--install`). |
-| `test/extension.test.js` (~49 KB) | Automated `node:test` suite (25 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
+| `test/extension.test.js` (~49 KB) | Automated `node:test` suite (26 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
 | `test/rtl-studio.test.example.json` | Checked-in template of the settings file (`toolchain`, `parameters`, `test`), kept in sync with `settingsStore` by a test. |
 | `test/ui/` (~90 KB) | Four Playwright suites (91 browser tests) over the schematic webview: `schematic-viewer.spec.js` (52 core viewer tests), `mdp3-project.spec.js` (self-test over the declared SystemVerilog design files), `vhdl-example.spec.js` and `verilog-example.spec.js` (language examples), plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `viewer-helpers.js` (shared interaction primitives), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. Reads every location and parameter from the settings file named by `RTL_STUDIO_CONFIG` via `test/testEnv.js`. |
 | `test/fixtures/vhdl/`, `test/fixtures/verilog/` | Checked-in example designs for the language suites: four VHDL-2008 files (package, two submodules, top level) and three Verilog-2001 files (parameterised adder, synchroniser, top level). |
@@ -226,16 +226,21 @@ If no location can be resolved the extension shows *"No source location recorded
 7. `rtlStudio.tbOutputView` — **Testbenches - Output**
 8. `rtlStudio.configurationView` — **Extension Settings & Configuration** (webview)
 
-### Known Pending `package.json` Menu Sync (Important)
-In v0.8.4, `src/extension.js` and `src/hdlHierarchyView.js` implemented three new commands:
-- `rtlSchematic.setHierarchyTop` (`$(check)` checkmark button on Hierarchy items)
-- `rtlSchematic.clearHierarchyTop` (Show All Top Levels button in Hierarchy title bar)
-- `rtlSchematic.searchHierarchy` (`$(search)` button in Hierarchy title bar)
+### Hierarchy View Commands (resolved in v0.8.13)
+Three commands are implemented in `src/extension.js` / `src/hdlHierarchyView.js` and are now **all declared in `package.json`** (they were registered in JS only before v0.8.13, which is why no buttons appeared):
 
-Because automated edits to `package.json` are restricted in agent sandboxes, **`package.json` still needs its `commands` and `menus` updated** (in Terminal or editor) to:
-1. Declare `rtlSchematic.setHierarchyTop`, `rtlSchematic.clearHierarchyTop`, and `rtlSchematic.searchHierarchy` under `contributes.commands`.
-2. Add `rtlSchematic.searchHierarchy` and `rtlSchematic.clearHierarchyTop` to `menus["view/title"]` for `view == rtlSchematic.hierarchyView`.
-3. Replace `rtlSchematic.openHierarchyItemSchematic` with `rtlSchematic.setHierarchyTop` in `menus["view/item/context"]` for `view == rtlSchematic.hierarchyView`.
+| Command | Title / Icon | Where it appears |
+| :--- | :--- | :--- |
+| `rtlSchematic.setHierarchyTop` | *Set as Top-Level Module* `$(check)` | `view/item/context`, `inline@0` on `svUnit`/`vhdlUnit`/`selectedTopUnit`. Clicking the selected unit again clears the selection. |
+| `rtlSchematic.clearHierarchyTop` | *Clear Top-Level Selection* `$(clear-all)` | `view/item/context`, `inline@1`, only while a top unit is selected. |
+| `rtlSchematic.searchHierarchy` | *Search Top-Level Module* `$(search)` | `view/title`, `navigation@0` (rightmost, before Refresh) for `view == rtlSchematic.hierarchyView`. |
+
+`rtlSchematic.openHierarchyItemSchematic` remains on `inline` (no explicit group) so the two new buttons sit to its left.
+
+Behaviour worth knowing:
+- `getChildren()` returns a single `(Top)`-badged root when a top unit is selected; clearing restores all roots.
+- A search query matches unit names *and* source file basenames. A query matching nothing falls back to all units rather than blanking the view.
+- `selectedTopUnit` is a distinct `contextValue`, which is what makes the clear button appear only on the selected node.
 
 ---
 
@@ -265,7 +270,7 @@ node --test test/extension.test.js
 `test/rtl-studio.test.example.json` is a checked-in template of that file. Copy it, fill in
 the absolute paths, and point `RTL_STUDIO_CONFIG` at the copy.
 
-- **Expected result:** **25/25 passing**. `RTL_STUDIO_CONFIG` is the only input the suite takes: every tool location and file path comes from that file's `settings.toolchain` and `settings.test` blocks (see `test/testEnv.js`). A missing entry fails with a message naming the exact key instead of falling back to a guessed location.
+- **Expected result:** **26/26 passing**. `RTL_STUDIO_CONFIG` is the only input the suite takes: every tool location and file path comes from that file's `settings.toolchain` and `settings.test` blocks (see `test/testEnv.js`). A missing entry fails with a message naming the exact key instead of falling back to a guessed location.
 - **Sandboxed agent shell note:** If an agent's shell sandbox lacks read/exec access to `~/Documents/oss-cad-suite`, the tests that spawn `yosys`/`slang`/`ghdl` fail with `EPERM`, while the pure-JS tests pass. Always verify the full suite in an unsandboxed Terminal when touching `yosysRunner.js`, `slangTbRunner.js`, `vhdlTbRunner.js`, or `hdlDiagnostics.js`.
 
 ### Running the Schematic Viewer UI Tests (Playwright)

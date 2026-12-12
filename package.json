@@ -2,7 +2,7 @@
   "name": "rtl-studio",
   "displayName": "RTL Studio (HDL IDE + Schematic Viewer)",
   "description": "VHDL-2019, Verilog-2005, and SystemVerilog-2023 syntax highlighting, code navigation, real-time slang/ghdl linting, design hierarchy, and interactive RTL/testbench schematic viewer.",
-  "version": "0.8.12",
+  "version": "0.8.13",
   "publisher": "2siliconai",
   "repository": {
     "type": "git",
@@ -150,6 +150,21 @@
       {
         "command": "rtlSchematic.viewInDiagram",
         "title": "View in RTL Block Diagram"
+      },
+      {
+        "command": "rtlSchematic.setHierarchyTop",
+        "title": "Set as Top-Level Module",
+        "icon": "$(check)"
+      },
+      {
+        "command": "rtlSchematic.clearHierarchyTop",
+        "title": "Clear Top-Level Selection",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "rtlSchematic.searchHierarchy",
+        "title": "Search Top-Level Module",
+        "icon": "$(search)"
       },
       {
         "command": "rtlSchematic.refreshHierarchy",
@@ -307,6 +322,11 @@
           "group": "navigation@3"
         },
         {
+          "command": "rtlSchematic.searchHierarchy",
+          "when": "view == rtlSchematic.hierarchyView",
+          "group": "navigation@0"
+        },
+        {
           "command": "rtlSchematic.refreshHierarchy",
           "when": "view == rtlSchematic.hierarchyView",
           "group": "navigation"
@@ -367,6 +387,16 @@
           "command": "rtlStudio.removeFileFromLibrary",
           "when": "view == rtlStudio.filesView && (viewItem == svFile || viewItem == vhdlFile)",
           "group": "inline@2"
+        },
+        {
+          "command": "rtlSchematic.setHierarchyTop",
+          "when": "view == rtlSchematic.hierarchyView && (viewItem == svUnit || viewItem == vhdlUnit || viewItem == selectedTopUnit)",
+          "group": "inline@0"
+        },
+        {
+          "command": "rtlSchematic.clearHierarchyTop",
+          "when": "view == rtlSchematic.hierarchyView && viewItem == selectedTopUnit",
+          "group": "inline@1"
         },
         {
           "command": "rtlSchematic.openHierarchyItemSchematic",

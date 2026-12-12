@@ -103,6 +103,8 @@ Supported across SystemVerilog-2023, Verilog-2005, and VHDL-2019:
 - **Document Outline (`Cmd+Shift+O` / `Ctrl+Shift+O`) & Workspace Symbols (`Cmd+T` / `Ctrl+T`):** Navigate symbols within a file or across the entire design.
 - **Rename Refactoring (`F2`), Hover Docs, Folding, Formatting, & Auto-Instantiation Snippets:** Type a module name to insert a full port-map instantiation template.
 - **Design Hierarchy:** Expand **Hierarchy** in the RTL Studio sidebar to inspect the top-to-bottom module/DUT instantiation tree.
+- **Set the Top Level:** Click the check mark (`✓`) next to a module or entity to make it the project top level; it is badged `(Top)` and the view shows only that subtree. Click it again — or the clear (`✕`) button — to show all top levels.
+- **Search Top Level:** Click the magnifier at the right of the **Hierarchy** title bar to pick a top level by name. The search matches unit names and source file basenames.
 
 ### Running Linting Analysis
 - **Automatic Linting:** Opening or saving any `.sv`/`.v` file runs `slang` across your project files; opening or saving a `.vhd`/`.vhdl` file runs `ghdl -s --std=08 -fsynopsys` across the project's VHDL sources (the Synopsys packages `std_logic_arith`/`std_logic_unsigned`/`std_logic_signed` used by Quartus-generated VHDL are enabled). Errors and warnings appear inline in the editor and in VS Code's **Problems** panel.

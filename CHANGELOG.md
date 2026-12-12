@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.13 — Hierarchy View Top-Level Selection & Search
+- **Fix:** `rtlSchematic.setHierarchyTop`, `rtlSchematic.clearHierarchyTop`, and `rtlSchematic.searchHierarchy` were registered in `src/extension.js` but never declared in `package.json`, so no buttons ever appeared in the Hierarchy view. All three are now contributed:
+  - **check mark (`✓`)** — inline on every `svUnit`/`vhdlUnit`/`selectedTopUnit` row; selects that unit as the project top level, and clicking the selected unit again clears the selection.
+  - **clear (`✕`)** — inline, only on the selected top unit.
+  - **magnifier (`🔍`)** — in the Hierarchy title bar, opening a quick pick over every indexed module/entity.
+- **Search behavior:** the query matches unit names and source file basenames; a query matching nothing falls back to the full list rather than blanking the view.
+- **Docs:** `project-specs.md` replaces the "Known Pending package.json Menu Sync" note with the resolved command table.
+- **Tests:** added a manifest-wiring test asserting every registered `rtlSchematic.*Hierarchy*` command is declared in `package.json` with the expected menu placement. 26/26 Node tests, 91/91 Playwright tests.
+
 ## 0.8.12 — Schematic → Source Cross-Probing for VHDL
 - **Fix:** clicking a block in a VHDL schematic fell back to line 1 of the file. GHDL's Yosys plugin exports no `src` attributes, so the viewer had nothing to point at. `annotateVhdlSourceLocations()` in `src/yosysRunner.js` now back-annotates every element from the project sources:
   - submodule instances → the instantiation site;

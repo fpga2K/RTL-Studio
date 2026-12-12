@@ -30,6 +30,7 @@ class HierarchyNode extends vscode.TreeItem {
     this.contextValue = isSelectedTop
       ? 'selectedTopUnit'
       : (isVhdl ? 'vhdlUnit' : 'svUnit');
+    this.unitName = moduleType;
 
     if (file) {
       this.command = {
@@ -180,6 +181,8 @@ class HdlHierarchyProvider {
           u => u.name.toLowerCase().includes(q) || path.basename(u.file || '').toLowerCase().includes(q)
         );
         roots = filtered;
+        // A search that matches nothing would leave an empty view.
+        if (roots.length === 0) roots = designUnits;
       }
 
       return roots.map(u => new HierarchyNode(
