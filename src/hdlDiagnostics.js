@@ -60,15 +60,19 @@ class HdlDiagnosticsManager {
     }
   }
 
-  _resolveSiblingTool(toolName) {
-    const yosysPath = this.getYosysPath() || 'yosys';
-    const isExplicitPath = path.isAbsolute(yosysPath) || yosysPath.includes(path.sep) || yosysPath.includes('/');
-    if (!isExplicitPath) return { bin: toolName, isExplicitPath: false };
-    return { bin: path.join(path.dirname(yosysPath), toolName), isExplicitPath: true };
+  /**
+   * Resolve a toolchain tool from the `rtlSchematic.*` settings, falling back to
+   * the yosys sibling, a well-known install, or PATH.
+   */
+  _resolveTool(toolName) {
+    const cfg = vscode.workspace.getConfiguration('rtlSchematic');
+    const configured = cfg.get(`${toolName}Path`, '');
+    const bin = toolPaths.resolveToolPath(toolName, configured, this.getYosysPath());
+    return { bin, isExplicitPath: toolPaths.isExplicitPath(bin) };
   }
 
   _lintSv(filePath) {
-    const { bin: slangPath, isExplicitPath } = this._resolveSiblingTool('slang');
+    const { bin: slangPath, isExplicitPath } = this._resolveTool('slang');
     if (isExplicitPath && !fs.existsSync(slangPath)) return;
 
     const { files, projectRoot } = collectProjectFiles(filePath);
@@ -129,7 +133,7 @@ class HdlDiagnosticsManager {
   }
 
   _lintVhdl(filePath) {
-    const { bin: ghdlPath, isExplicitPath } = this._resolveSiblingTool('ghdl');
+    const { bin: ghdlPath, isExplicitPath } = this._resolveTool('ghdl');
     if (isExplicitPath && !fs.existsSync(ghdlPath)) return;
 
     const absFile = path.resolve(filePath);

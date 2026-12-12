@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { elaborateTestbenchWithSlang } = require('./slangTbRunner');
 const { elaborateVhdlTestbench } = require('./vhdlTbRunner');
+const toolPaths = require('./toolPaths');
 
 const VHDL_EXTS = new Set(['.vhd', '.vhdl', '.vho', '.vht']);
 
@@ -349,30 +350,12 @@ function isClockOrResetNet(name) {
  * and outputs on the right.
  */
 function buildGhdlEnv(yosysPath) {
-  const env = { ...process.env };
-  if (yosysPath && (yosysPath.includes(path.sep) || yosysPath.includes('/'))) {
-    const binDir = path.dirname(yosysPath);
-    const sep = process.platform === 'win32' ? ';' : ':';
-    if (!(env.PATH || '').split(sep).includes(binDir)) {
-      env.PATH = env.PATH ? `${binDir}${sep}${env.PATH}` : binDir;
-    }
-    if (!env.GHDL_PREFIX) {
-      const candidatePrefix = path.resolve(binDir, '..', 'lib', 'ghdl');
-      if (fs.existsSync(candidatePrefix)) {
-        env.GHDL_PREFIX = candidatePrefix;
-      }
-    }
-  }
-  return env;
+  return toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(yosysPath) });
 }
 
-function computeDotLandscapeLayout(graph, yosysPath) {
+function computeDotLandscapeLayout(graph, yosysPath, dotPath) {
   return new Promise((resolve) => {
-    let dotPath = 'dot';
-    if (yosysPath && (yosysPath.includes(path.sep) || yosysPath.includes('/'))) {
-      const siblingDot = path.join(path.dirname(yosysPath), process.platform === 'win32' ? 'dot.exe' : 'dot');
-      if (fs.existsSync(siblingDot)) dotPath = siblingDot;
-    }
+    const dotBin = toolPaths.resolveToolPath('dot', dotPath || '', yosysPath);
 
     const idToDotKey = new Map();
     const dotKeyToId = new Map();
@@ -448,7 +431,7 @@ function computeDotLandscapeLayout(graph, yosysPath) {
     const dotInput = lines.join('\n');
 
     const child = execFile(
-      dotPath,
+      dotBin,
       ['-Tjson0'],
       { maxBuffer: 64 * 1024 * 1024 },
       (err, stdout) => {
@@ -492,7 +475,8 @@ function computeDotLandscapeLayout(graph, yosysPath) {
  * Elaborate `topModule` using Yosys `read_slang` (SV/Verilog) or `yosys -m ghdl` (VHDL)
  * and build a clean graph model with blocks, ports, nets, landscape layout, and source metadata.
  */
-function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
+function elaborateModule({ yosysPath, targetFile, topModule, logger, toolchain }) {
+  const tc = toolchain && typeof toolchain === 'object' ? toolchain : {};
   return new Promise((resolve, reject) => {
     const t0 = Date.now();
     const vhdlMode = isVhdlFile(targetFile);
@@ -574,7 +558,7 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
               files,
               projectRoot
             });
-            tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath);
+            tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath, tc.dot);
             if (logger) logger.info(`Elaborated VHDL testbench ${modName} in ${Date.now() - t0}ms (${tbGraph.blocks.length} blocks, ${tbGraph.nets.length} nets)`);
             return resolve(tbGraph);
           } catch (tbErr) {
@@ -587,16 +571,17 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
         if (logger) logger.info(`Yosys synthesis skipped for ${modName}; falling back to slang AST testbench schematic…`);
         // Automatic fallback to standalone slang AST for non-synthesizable SV/Verilog testbenches
         try {
-          const slangPath = path.join(path.dirname(yosysPath), 'slang');
+          const slangPath = toolPaths.resolveToolPath('slang', tc.slang, yosysPath);
           if (logger) logger.cmd(slangPath, ['--ast-json', '-', '--top', modName, ...files], projectRoot);
           const tbGraph = await elaborateTestbenchWithSlang({
             yosysPath,
             targetFile,
             topModule: modName,
             files,
-            projectRoot
+            projectRoot,
+            slangPath: tc.slang
           });
-          tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath);
+          tbGraph.layout = await computeDotLandscapeLayout(tbGraph, yosysPath, tc.dot);
           if (logger) logger.info(`Elaborated testbench ${modName} in ${Date.now() - t0}ms (${tbGraph.blocks.length} blocks, ${tbGraph.nets.length} nets)`);
           return resolve(tbGraph);
         } catch (tbErr) {
@@ -620,7 +605,7 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
 
       try {
         const graph = buildGraphModel(rawJson, modName, projectRoot, files, vhdlMode);
-        graph.layout = await computeDotLandscapeLayout(graph, yosysPath);
+        graph.layout = await computeDotLandscapeLayout(graph, yosysPath, tc.dot);
         if (logger) logger.info(`Elaborated RTL ${graph.moduleName} in ${Date.now() - t0}ms (${graph.blocks.length} blocks, ${graph.nets.length} nets)`);
         resolve(graph);
       } catch (buildErr) {

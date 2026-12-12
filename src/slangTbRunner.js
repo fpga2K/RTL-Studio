@@ -4,6 +4,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const toolPaths = require('./toolPaths');
 
 function parseTypeWidth(typeStr) {
   if (!typeStr || typeof typeStr !== 'string') return 1;
@@ -649,27 +650,10 @@ function buildTestbenchGraph(ast, topName, projectRoot, projectFiles) {
  * known OSS CAD Suite install, or on PATH. A bare `yosys` on PATH (e.g. a
  * Homebrew build) has no sibling slang, so sibling-only lookup spuriously fails.
  */
-function resolveSlangBinary(yosysPath) {
-  const exeName = process.platform === 'win32' ? 'slang.exe' : 'slang';
-  const candidates = [];
-  if (yosysPath) {
-    const sibling = path.join(path.dirname(yosysPath), exeName);
-    if (fs.existsSync(sibling)) candidates.push(sibling);
-  }
-  const home = os.homedir();
-  candidates.push(
-    path.join(home, 'oss-cad-suite', 'bin', exeName),
-    path.join(home, 'Documents', 'oss-cad-suite', 'bin', exeName),
-    path.join(home, '.rtl-studio', 'oss-cad-suite', 'bin', exeName),
-    path.join('/opt', 'oss-cad-suite', 'bin', exeName),
-    path.join('/usr', 'local', 'oss-cad-suite', 'bin', exeName)
-  );
+function resolveSlangBinary(yosysPath, configuredPath) {
+  const candidates = toolPaths.toolCandidates('slang', configuredPath, yosysPath);
   for (const cand of candidates) {
-    if (fs.existsSync(cand)) return cand;
-  }
-  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
-    if (!dir) continue;
-    const cand = path.join(dir, exeName);
+    if (!path.isAbsolute(cand)) return null; // bare name: PATH resolution is handled by the caller
     if (fs.existsSync(cand)) return cand;
   }
   return null;
@@ -678,11 +662,11 @@ function resolveSlangBinary(yosysPath) {
 /**
  * Elaborate a non-synthesizable SystemVerilog testbench using standalone `slang --ast-json`.
  */
-function elaborateTestbenchWithSlang({ yosysPath, targetFile, topModule, files, projectRoot }) {
+function elaborateTestbenchWithSlang({ yosysPath, targetFile, topModule, files, projectRoot, slangPath: configuredSlangPath }) {
   return new Promise((resolve, reject) => {
-    const slangPath = resolveSlangBinary(yosysPath);
+    const slangPath = resolveSlangBinary(yosysPath, configuredSlangPath);
     if (!slangPath) {
-      return reject(new Error('Standalone slang binary not found (looked next to yosys, in OSS CAD Suite installs, and on PATH)'));
+      return reject(new Error('Standalone slang binary not found (set rtlSchematic.slangPath, or check the path next to yosys)'));
     }
 
     const tmpAst = path.join(

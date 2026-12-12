@@ -12,6 +12,7 @@ const { HdlHierarchyProvider } = require('./hdlHierarchyView');
 const { RtlProjectManager } = require('./projectManager');
 const { RtlStudioLogger } = require('./logger');
 const { promptToolchainSetupIfNeeded, resolveEffectiveYosysPath } = require('./toolchainInstaller');
+const toolPaths = require('./toolPaths');
 const { checkForUpdates } = require('./autoUpdater');
 const {
   ProjectsTreeProvider,
@@ -32,9 +33,19 @@ const graphCache = new Map(); // moduleName -> graph (cleared on reload)
 let sourceViewColumn = vscode.ViewColumn.One;
 let highlightDecoration = null;
 
-function getYosysPath() {
+function getToolchain() {
   const cfg = vscode.workspace.getConfiguration('rtlSchematic');
-  return resolveEffectiveYosysPath(cfg.get('yosysPath', ''));
+  const toolchain = toolPaths.resolveToolchain({
+    'rtlSchematic.yosysPath': cfg.get('yosysPath', ''),
+    'rtlSchematic.slangPath': cfg.get('slangPath', ''),
+    'rtlSchematic.ghdlPath': cfg.get('ghdlPath', ''),
+    'rtlSchematic.dotPath': cfg.get('dotPath', '')
+  });
+  return { ...toolchain, yosys: resolveEffectiveYosysPath(toolchain.yosys) };
+}
+
+function getYosysPath() {
+  return getToolchain().yosys;
 }
 
 function ensureDecoration() {
@@ -421,7 +432,8 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
         yosysPath: getYosysPath(),
         targetFile,
         topModule: modName,
-        logger: activeLogger
+        logger: activeLogger,
+        toolchain: getToolchain()
       });
       graphCache.set(graph.moduleName, graph);
     } catch (err) {
@@ -848,8 +860,8 @@ function activate(context) {
       setStatusBusy(`Compiling testbench ${tbName}…`);
       const t0 = Date.now();
       try {
-        const binDir = path.dirname(getYosysPath());
-        const tool = node.isVhdl ? path.join(binDir, 'ghdl') : path.join(binDir, 'slang');
+        const toolchain = getToolchain();
+        const tool = node.isVhdl ? toolchain.ghdl : toolchain.slang;
         const allFiles = projectManager.getResolvedLibraryFiles()
           .filter(f => f.isVhdl === !!node.isVhdl && fs.existsSync(f.absPath))
           .map(f => f.absPath);
@@ -944,6 +956,9 @@ function activate(context) {
       const cfg = vscode.workspace.getConfiguration('rtlSchematic');
       const bundle = projectManager.exportBundle({
         yosysPath: cfg.get('yosysPath'),
+        slangPath: cfg.get('slangPath'),
+        ghdlPath: cfg.get('ghdlPath'),
+        dotPath: cfg.get('dotPath'),
         enableLinting: cfg.get('enableLinting'),
         lintOnOpen: cfg.get('lintOnOpen'),
         showCodeLenses: cfg.get('showCodeLenses'),

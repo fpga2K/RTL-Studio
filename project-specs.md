@@ -79,6 +79,7 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `src/sidebarViews.js` | ~23 KB | Implements 7 sidebar view providers (`ProjectsTreeProvider`, `FilesLibrariesTreeProvider`, `WatchersTreeProvider`, `TasksTreeProvider`, `TestbenchesTreeProvider`, `TestbenchOutputTreeProvider`, `ConfigurationWebviewProvider`) and `verifyToolchainSetup` (checks `yosys`, `slang`, `dot`, `ghdl`, `yosys -m ghdl`, VaporView). |
 | `src/projectManager.js` | ~16 KB | Manages `.rtl-studio.json` workspace configuration: projects, RTL source folders, named HDL libraries (`rtl`, `tb`, `work`, custom), `filelist.f` import/export, persistent `topModule` (`getTopModule`/`setTopModule`), watchers, testbench run results, and `.fst`/`.vcd`/`.ghw` waveform auto-discovery. |
 | `src/vhdlTbRunner.js` | ~15 KB | Structural/testbench schematic fallback for non-synthesizable VHDL testbenches (`elaborateVhdlTestbench`). Parses VHDL component/entity `port map` instantiations, processes (clock gen, stimulus, monitor), and signal nets; attaches `defSrc` to DUTs so double-clicking dives into RTL. |
+| `src/toolPaths.js` | ~4 KB | Pure (no `vscode` import) toolchain path resolver shared by the extension and both test suites: `resolveToolPath` / `resolveToolchain` / `toolCandidates` / `buildToolEnv` / `expandHome`. Resolution order is the tool's own `rtlSchematic.*Path` setting, then the sibling of `rtlSchematic.yosysPath`, then well-known install dirs under the home folder, then `PATH`. No machine-specific absolute path appears in any source file. |
 | `src/toolchainInstaller.js` | ~13 KB | Cross-platform OSS CAD Suite path resolution (`~/oss-cad-suite/bin/yosys` default), auto-detection across common install locations, `checkYosysAvailable`, `checkGhdlAvailable`, interactive folder picker, and automated execution of `scripts/install-deps.sh` / `.ps1`. |
 | `src/autoUpdater.js` | ~11 KB | 24h throttled GitHub update checker (`checkForUpdates`). Queries GitHub Releases API for `fpga2K/RTL-Studio` (with `main` branch `package.json` fallback), downloads `.vsix` asset (or builds from source archive via `build_vsix.py`), and installs it into VS Code with a reload prompt. |
 | `src/hdlHierarchyView.js` | ~6.5 KB | `HdlHierarchyProvider` TreeDataProvider for the **Hierarchy** sidebar view. Computes root design units, supports persistent top-level selection (hides all other roots, expands selected top with green `pass-filled` icon + `(Top)` badge), supports `searchQuery` filtering and `getSearchableUnits()`. |
@@ -99,7 +100,7 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `scripts/install-deps.ps1` | Windows PowerShell installer: downloads OSS CAD Suite, verifies `yosys`/`slang`/`dot`/`ghdl`, optionally installs VaporView. |
 | `scripts/bump.sh` | Executable release helper: bumps `package.json` (`--patch`/`--minor`/`--major` or explicit version), runs `python3 build_vsix.py`, commits, pushes to `origin/main`, and optionally installs into VS Code (`--install`). |
 | `test/extension.test.js` (~46 KB) | Automated `node:test` suite (18 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
-| `test/ui/` (~65 KB) | Playwright UI suite for the schematic webview (52 browser tests) plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. |
+| `test/ui/` (~65 KB) | Playwright UI suite for the schematic webview (52 browser tests) plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. Resolves toolchain/project locations through `test/testEnv.js`. |
 
 ---
 
@@ -161,8 +162,8 @@ When the user triggers **Open Schematic** (editor title bar, CodeLens, context m
 ### Required External Tools
 1. **OSS CAD Suite** (provides `yosys`, `slang`, `dot`, `ghdl`, and `lib/ghdl` runtime libraries):
    - Default path resolved by `src/toolchainInstaller.js`: `~/oss-cad-suite/bin/yosys` (Windows: `%USERPROFILE%\oss-cad-suite\bin\yosys.exe`).
-   - **Local macOS workstation install:** `~/Documents/git_repos/oss-cad-suite` (OSS CAD Suite `2026-12-08`, `darwin-arm64`, Yosys `0.71+218`, slang `12.1.0`, GHDL `7.0.0-dev`, Graphviz `dot`). Tests resolve the toolchain from a candidate list rather than a hardcoded path.
-   - All sibling binaries (`slang`, `dot`, `ghdl`) are resolved from the same `bin/` directory as `rtlSchematic.yosysPath`, with `PATH` fallbacks where applicable.
+   - **Local macOS workstation install:** `~/Documents/git_repos/oss-cad-suite` (OSS CAD Suite `2026-12-08`, `darwin-arm64`, Yosys `0.71+218`, slang `12.1.0`, GHDL `7.0.0-dev`, Graphviz `dot`). No path is hardcoded anywhere: the extension reads `rtlSchematic.{yosys,slang,ghdl,dot}Path`, and the test suites read `RTL_STUDIO_YOSYS`, `RTL_STUDIO_SLANG`, `RTL_STUDIO_GHDL`, `RTL_STUDIO_DOT`, `RTL_STUDIO_TOOLCHAIN_BIN`, and `RTL_STUDIO_RTL_PROJECT` (see `test/testEnv.js`).
+   - All tool binaries are resolved by `src/toolPaths.js` in this order: the tool's own setting, the sibling of `rtlSchematic.yosysPath`, a well-known install directory under the home folder, then `PATH`. Nothing falls back to a machine-specific absolute path.
 2. **VaporView VS Code Extension (`lramseyer.vaporview`):**
    - Declared in `package.json` under `extensionDependencies`. Used to open `.fst`, `.vcd`, and `.ghw` waveform dumps from **Testbenches - Output**.
 3. **Build & Test Tools (dev machine only):**
@@ -225,7 +226,7 @@ Run `scripts/bump.sh` in Terminal after committing and pushing code changes:
 
 ### Running the Automated Test Suite
 Run `node --test test/extension.test.js` from the repository root.
-- **Expected result (in normal Terminal with OSS CAD Suite access):** **18/18 passing**.
+- **Expected result (in normal Terminal with OSS CAD Suite access):** **19/19 passing**, given `RTL_STUDIO_RTL_PROJECT` and one of `RTL_STUDIO_YOSYS` / `RTL_STUDIO_TOOLCHAIN_BIN` are exported (see `test/testEnv.js`). Tests that need an external tool or project fail with a message naming the settings instead of a cryptic tool error.
 - **Sandboxed agent shell note:** If an agent's shell sandbox lacks read/exec access to `~/Documents/oss-cad-suite`, the tests that spawn `yosys`/`slang`/`ghdl` fail with `EPERM`, while the pure-JS tests pass. Always verify the full suite in an unsandboxed Terminal when touching `yosysRunner.js`, `slangTbRunner.js`, `vhdlTbRunner.js`, or `hdlDiagnostics.js`.
 
 ### Running the Schematic Viewer UI Tests (Playwright)
@@ -238,6 +239,8 @@ npx playwright install chromium
 npx playwright test        # 52 UI tests
 node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elaboration
 ```
+
+- Fixture generation resolves the toolchain the same way the Node suite does: export `RTL_STUDIO_TOOLCHAIN_BIN` (or the individual `RTL_STUDIO_*` variables) and `RTL_STUDIO_RTL_PROJECT` first. Nothing is hardcoded.
 
 - `test/ui/harness.html` mirrors the production webview DOM and replaces `acquireVsCodeApi()` with a message recorder (`window.__harness`).
 - `test/ui/fixtures/graphs.json` holds schematic graphs produced by the real toolchain (SV RTL, SV testbench via slang AST, VHDL RTL, mixed VHDL hierarchy, VHDL testbench) plus handcrafted edge cases (no Graphviz layout, constants only, empty design, quoted/bracketed identifiers, all gate symbol kinds).

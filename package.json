@@ -2,7 +2,7 @@
   "name": "rtl-studio",
   "displayName": "RTL Studio (HDL IDE + Schematic Viewer)",
   "description": "VHDL-2019, Verilog-2005, and SystemVerilog-2023 syntax highlighting, code navigation, real-time slang/ghdl linting, design hierarchy, and interactive RTL/testbench schematic viewer.",
-  "version": "0.8.8",
+  "version": "0.8.9",
   "publisher": "2siliconai",
   "repository": {
     "type": "git",
@@ -402,6 +402,21 @@
           "type": "string",
           "default": "",
           "description": "Path to Yosys binary in OSS CAD Suite (defaults to ~/oss-cad-suite/bin/yosys; slang, dot, and ghdl are resolved from the same bin directory)."
+        },
+        "rtlSchematic.slangPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the `slang` binary used for SystemVerilog linting and testbench elaboration. Leave empty to auto-detect next to yosys, in a standard OSS CAD Suite install, or on PATH."
+        },
+        "rtlSchematic.ghdlPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the `ghdl` binary used for VHDL linting and VHDL schematics. Leave empty to auto-detect next to yosys, in a standard OSS CAD Suite install, or on PATH."
+        },
+        "rtlSchematic.dotPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the Graphviz `dot` binary used for schematic layout. Leave empty to auto-detect next to yosys, in a standard OSS CAD Suite install, or on PATH."
         },
         "rtlSchematic.enableLinting": {
           "type": "boolean",

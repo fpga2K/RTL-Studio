@@ -6,7 +6,7 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 const vscode = require('vscode');
 
-const STALE_DEV_DEFAULT = '/Users/manojv/Documents/oss-cad-suite/bin/yosys';
+const toolPaths = require('./toolPaths');
 
 /**
  * Platform-aware default yosys path in the current user's home directory:
@@ -15,23 +15,36 @@ const STALE_DEV_DEFAULT = '/Users/manojv/Documents/oss-cad-suite/bin/yosys';
  *  - Windows: C:\Users\<username>\oss-cad-suite\bin\yosys.exe
  */
 function getDefaultYosysPath() {
-  const exe = process.platform === 'win32' ? 'yosys.exe' : 'yosys';
-  return path.join(os.homedir(), 'oss-cad-suite', 'bin', exe);
+  return toolPaths.getDefaultToolPath('yosys');
 }
 
 /**
- * Normalize a configured rtlSchematic.yosysPath value, replacing empty values
- * or stale non-existent developer defaults with the current user's home default.
+ * Normalize a configured rtlSchematic.yosysPath value: expand a leading `~` and
+ * replace an empty value with the current user's home default.
  */
 function resolveEffectiveYosysPath(configuredPath) {
-  const raw = (configuredPath || '').trim();
-  if (!raw) {
-    return getDefaultYosysPath();
-  }
-  if (raw === STALE_DEV_DEFAULT && !fs.existsSync(raw)) {
-    return getDefaultYosysPath();
-  }
-  return raw;
+  const raw = toolPaths.expandHome(configuredPath);
+  return raw || getDefaultYosysPath();
+}
+
+/**
+ * Read every toolchain location from the `rtlSchematic.*` settings.
+ * @returns {{ yosys: string, slang: string, ghdl: string, dot: string, binDir: string }}
+ */
+function readToolchainSettings() {
+  const cfg = vscode.workspace.getConfiguration('rtlSchematic');
+  return toolPaths.resolveToolchain({
+    'rtlSchematic.yosysPath': cfg.get('yosysPath', ''),
+    'rtlSchematic.slangPath': cfg.get('slangPath', ''),
+    'rtlSchematic.ghdlPath': cfg.get('ghdlPath', ''),
+    'rtlSchematic.dotPath': cfg.get('dotPath', '')
+  });
+}
+
+/** Resolved toolchain paths derived from the user settings. */
+function getToolchainPaths() {
+  const toolchain = readToolchainSettings();
+  return { ...toolchain, yosys: resolveEffectiveYosysPath(toolchain.yosys) };
 }
 
 /**
@@ -59,14 +72,11 @@ function checkYosysAvailable(yosysPath) {
  * Check whether GHDL (prerequisite for VHDL linting and VHDL schematics) is available
  * alongside yosys or on PATH.
  */
-function checkGhdlAvailable(yosysPath) {
+function checkGhdlAvailable(yosysPath, ghdlPath) {
   return new Promise((resolve) => {
-    const exe = process.platform === 'win32' ? 'ghdl.exe' : 'ghdl';
-    let ghdlBin = exe;
-    if (yosysPath && (path.isAbsolute(yosysPath) || yosysPath.includes(path.sep) || yosysPath.includes('/'))) {
-      const sibling = path.join(path.dirname(yosysPath), exe);
-      if (fs.existsSync(sibling)) ghdlBin = sibling;
-    }
+    const ghdlBin = ghdlPath && ghdlPath.trim()
+      ? toolPaths.expandHome(ghdlPath)
+      : toolPaths.resolveToolPath('ghdl', '', yosysPath);
     execFile(ghdlBin, ['--version'], { timeout: 5000 }, (err) => {
       resolve(!err);
     });
@@ -77,17 +87,7 @@ function checkGhdlAvailable(yosysPath) {
  * Search configured path, user home directory, PATH, and standard locations for an existing OSS CAD Suite install.
  */
 async function autoDetectExistingYosys(configuredPath) {
-  const exe = process.platform === 'win32' ? 'yosys.exe' : 'yosys';
-  const home = os.homedir();
-  const candidates = [
-    resolveEffectiveYosysPath(configuredPath),
-    getDefaultYosysPath(),
-    exe,
-    path.join(home, 'Documents', 'oss-cad-suite', 'bin', exe),
-    path.join(home, '.rtl-studio', 'oss-cad-suite', 'bin', exe),
-    path.join('/opt', 'oss-cad-suite', 'bin', exe),
-    path.join('/usr', 'local', 'oss-cad-suite', 'bin', exe)
-  ];
+  const candidates = toolPaths.toolCandidates('yosys', configuredPath, '');
 
   const seen = new Set();
   for (const cand of candidates) {
@@ -351,6 +351,8 @@ async function promptToolchainSetupIfNeeded(context, { getYosysPath, logger, onC
 module.exports = {
   getDefaultYosysPath,
   resolveEffectiveYosysPath,
+  readToolchainSettings,
+  getToolchainPaths,
   checkYosysAvailable,
   checkGhdlAvailable,
   autoDetectExistingYosys,

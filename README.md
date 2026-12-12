@@ -68,7 +68,7 @@ code --install-extension lramseyer.vaporview
 ### Installing OSS CAD Suite Manually (macOS / Linux / Windows)
 1. Download the latest release for your platform from [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases).
 2. Extract it to your home directory (e.g., `/home/<username>/oss-cad-suite` on Linux or `/Users/<username>/oss-cad-suite` on macOS).
-3. Set **`rtlSchematic.yosysPath`** in VS Code Settings to `<install-dir>/oss-cad-suite/bin/yosys`. RTL Studio automatically resolves `slang`, `dot`, and `ghdl` from the same `bin/` directory.
+3. Set **`rtlSchematic.yosysPath`** in VS Code Settings to `<install-dir>/oss-cad-suite/bin/yosys`. RTL Studio automatically resolves `slang`, `dot`, and `ghdl` from the same `bin/` directory; override any of them with `rtlSchematic.slangPath`, `rtlSchematic.ghdlPath`, or `rtlSchematic.dotPath`.
 
 ---
 
@@ -78,7 +78,10 @@ Configure RTL Studio via **Settings (`Cmd+,`) → Extensions → RTL Studio & Sc
 
 | Setting | Default | Description |
 | :--- | :--- | :--- |
-| `rtlSchematic.yosysPath` | `~/oss-cad-suite/bin/yosys` | Path to the `yosys` binary in OSS CAD Suite (defaults to `/home/<username>/oss-cad-suite/bin/yosys` on Linux, `/Users/<username>/oss-cad-suite/bin/yosys` on macOS; `slang`, `dot`, and `ghdl` are located automatically from the same directory). |
+| `rtlSchematic.yosysPath` | `~/oss-cad-suite/bin/yosys` | Path to the `yosys` binary. A leading `~` is expanded. |
+| `rtlSchematic.slangPath` | `""` | Path to `slang`. Leave empty to auto-detect next to `yosys`, in a standard install location, or on `PATH`. |
+| `rtlSchematic.ghdlPath` | `""` | Path to `ghdl`. Leave empty to auto-detect next to `yosys`, in a standard install location, or on `PATH`. |
+| `rtlSchematic.dotPath` | `""` | Path to Graphviz `dot`. Leave empty to auto-detect next to `yosys`, in a standard install location, or on `PATH`. |
 | `rtlSchematic.enableLinting` | `true` | Enable real-time project-wide SystemVerilog/Verilog linting (`slang`) and VHDL linting (`ghdl`). |
 | `rtlSchematic.lintOnOpen` | `true` | Automatically run compiler linting when opening an HDL file (in addition to on save). |
 | `rtlSchematic.showCodeLenses` | `true` | Show `Open Schematic` and reference-count Code Lenses above `module`, `entity`, and `interface` declarations. |

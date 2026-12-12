@@ -20,25 +20,11 @@ const { elaborateModule } = require(path.join(REPO, 'src', 'yosysRunner.js'));
 const { elaborateTestbenchWithSlang } = require(path.join(REPO, 'src', 'slangTbRunner.js'));
 const OUT_DIR = path.join(__dirname, 'fixtures');
 
-const COMPANION_TB = (() => {
-  const home = require('os').homedir();
-  const candidates = [
-    path.join(home, 'Documents', 'git_repos', 'cme_mdp3_mbp_rtl', 'tb', 'tb_mdp3_mbp_top.sv'),
-    path.join(home, 'Documents', 'cme_mdp3_mbp_rtl', 'tb', 'tb_mdp3_mbp_top.sv'),
-    path.join(home, 'cme_mdp3_mbp_rtl', 'tb', 'tb_mdp3_mbp_top.sv')
-  ];
-  return candidates.find(c => fs.existsSync(c)) || candidates[0];
-})();
-
-const YOSYS = process.env.RTL_STUDIO_YOSYS || (() => {
-  const candidates = [
-    path.join(os.homedir(), 'Documents', 'git_repos', 'oss-cad-suite', 'bin', 'yosys'),
-    path.join(os.homedir(), 'Documents', 'oss-cad-suite', 'bin', 'yosys'),
-    path.join(os.homedir(), 'oss-cad-suite', 'bin', 'yosys'),
-    '/usr/local/bin/yosys'
-  ];
-  return candidates.find(c => fs.existsSync(c)) || candidates[0];
-})();
+// Tool and project locations come from the environment (see ../testEnv.js) so no
+// path is hardcoded for a particular machine.
+const testEnv = require(path.join(REPO, 'test', 'testEnv.js'));
+const YOSYS = testEnv.TOOLCHAIN.yosys;
+const COMPANION_TB = testEnv.TB_FILE;
 
 const files = {
   'pkg.sv': `package arith_pkg;
@@ -485,7 +471,7 @@ async function elaborate(root, targetName, topModule, extra = {}) {
       raw: () => {}
     }
     : undefined;
-  return elaborateModule({ yosysPath: YOSYS, targetFile, topModule, ...extra, logger });
+  return elaborateModule({ yosysPath: YOSYS, targetFile, topModule, toolchain: testEnv.toolchain, ...extra, logger });
 }
 
 function relativize(value, tempRoot) {
@@ -541,6 +527,7 @@ function main() {
     if (fs.existsSync(COMPANION_TB)) {
       svTbGraph = await elaborateModule({
         yosysPath: YOSYS,
+        toolchain: testEnv.toolchain,
         targetFile: COMPANION_TB,
         topModule: 'tb_mdp3_mbp_top'
       });
@@ -548,6 +535,7 @@ function main() {
     if (!svTbGraph) {
       const svTbFileList = Object.keys(svTbFiles).map(n => path.join(svTbRoot, n));
       svTbGraph = await elaborateTestbenchWithSlang({
+        slangPath: testEnv.TOOLCHAIN.slang,
         yosysPath: YOSYS,
         targetFile: path.join(svTbRoot, 'tb_top.sv'),
         topModule: 'tb_top',

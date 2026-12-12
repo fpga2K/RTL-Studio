@@ -10,32 +10,15 @@ const { execFileSync } = require('child_process');
 
 const EXT_ROOT = path.resolve(__dirname, '..');
 
-// The OSS CAD Suite and the companion RTL workspace can live in different places
-// on each machine, so resolve them from a candidate list instead of hardcoding.
-function resolveExisting(candidates) {
-  for (const c of candidates) {
-    if (c && fs.existsSync(c)) return c;
-  }
-  return candidates[0];
-}
-
-const HOME = os.homedir();
-const RTL_PROJECT = resolveExisting([
-  path.join(HOME, 'Documents', 'git_repos', 'cme_mdp3_mbp_rtl'),
-  path.join(HOME, 'Documents', 'cme_mdp3_mbp_rtl'),
-  path.join(HOME, 'cme_mdp3_mbp_rtl')
-]);
-const YOSYS_BIN = resolveExisting([
-  path.join(HOME, 'Documents', 'git_repos', 'oss-cad-suite', 'bin', 'yosys'),
-  path.join(HOME, 'Documents', 'oss-cad-suite', 'bin', 'yosys'),
-  path.join(HOME, 'oss-cad-suite', 'bin', 'yosys'),
-  '/usr/local/bin/yosys',
-  'yosys'
-]);
-const TB_FILE = path.join(RTL_PROJECT, 'tb/tb_mdp3_mbp_top.sv');
-const TOP_FILE = path.join(RTL_PROJECT, 'rtl/mdp3_mbp_top.sv');
-const PKG_FILE = path.join(RTL_PROJECT, 'rtl/mdp3_pkg.sv');
-const SBE_FILE = path.join(RTL_PROJECT, 'rtl/mdp3_sbe_decoder.sv');
+// Tool and project locations come from the environment (see test/testEnv.js) so
+// no path is hardcoded for a particular machine.
+const testEnv = require('./testEnv');
+const RTL_PROJECT = testEnv.PROJECT_ROOT;
+const YOSYS_BIN = testEnv.TOOLCHAIN.yosys;
+const TB_FILE = testEnv.TB_FILE;
+const TOP_FILE = RTL_PROJECT ? path.join(RTL_PROJECT, 'rtl', 'mdp3_mbp_top.sv') : null;
+const PKG_FILE = RTL_PROJECT ? path.join(RTL_PROJECT, 'rtl', 'mdp3_pkg.sv') : null;
+const SBE_FILE = RTL_PROJECT ? path.join(RTL_PROJECT, 'rtl', 'mdp3_sbe_decoder.sv') : null;
 
 // ---------------------------------------------------------------------------
 // Strict VSCode API Mock (enforces real VSCode runtime invariants!)
@@ -313,6 +296,8 @@ extension.activate(ctx);
 // 0. Non-blocking Startup & Bottom Status Bar Progress
 // ===========================================================================
 test('Extension activates non-blocking and reports indexing progress in bottom status bar', async () => {
+  testEnv.requireProject();
+
   const sb = harness.getStatusBarItem();
   assert.ok(sb && sb.shown, 'Status bar item should be created and visible');
   assert.ok(harness.commands.has('rtlSchematic.viewInDiagram'), 'Right-click context command registered immediately');
@@ -376,6 +361,8 @@ test('package.json, Marketplace icon, language configs, and TextMate grammars ar
 // 2. Code Navigation (Go to Def, Decl, Impl, Find Refs, Hover, Outline, Rename)
 // ===========================================================================
 test('Go to Definition & Declaration works for parameters, enums, modules, and interface members', () => {
+  testEnv.requireProject();
+
   const tbDoc = makeTextDocument(TB_FILE);
 
   // CSR_FEED_A_IP on line 206 (0-based 205)
@@ -401,6 +388,8 @@ test('Go to Definition & Declaration works for parameters, enums, modules, and i
 });
 
 test('Find All References & Hover & Occurrence Highlighting work for CSR_FEED_A_IP', () => {
+  testEnv.requireProject();
+
   const tbDoc = makeTextDocument(TB_FILE);
   const csrLineIdx = tbDoc.getText().split(/\r?\n/).findIndex(l => l.includes('CSR_FEED_A_IP'));
   const csrCol = tbDoc.lineAt(csrLineIdx).text.indexOf('CSR_FEED_A_IP') + 2;
@@ -416,6 +405,8 @@ test('Find All References & Hover & Occurrence Highlighting work for CSR_FEED_A_
 });
 
 test('Document Outline (DocumentSymbol) satisfies strict VSCode range containment on all RTL files', () => {
+  testEnv.requireProject();
+
   for (const file of [PKG_FILE, TOP_FILE, TB_FILE, SBE_FILE]) {
     const doc = makeTextDocument(file);
     const syms = harness.providers.documentSymbol.p.provideDocumentSymbols(doc);
@@ -424,6 +415,8 @@ test('Document Outline (DocumentSymbol) satisfies strict VSCode range containmen
 });
 
 test('Workspace Symbols, Rename Refactoring, Autocomplete, CodeLens, Folding, Formatting work', () => {
+  testEnv.requireProject();
+
   const tbDoc = makeTextDocument(TB_FILE);
   const topDoc = makeTextDocument(TOP_FILE);
 
@@ -449,6 +442,8 @@ test('Workspace Symbols, Rename Refactoring, Autocomplete, CodeLens, Folding, Fo
 // 3. VHDL-2019 End-to-End Navigation, Implementation, Outline & GHDL Linting
 // ===========================================================================
 test('VHDL-2019 navigation, Go to Implementation (entity -> arch), Outline, and GHDL lint work', async () => {
+  testEnv.requireToolchain();
+
   const tmpVhdl = path.join(os.tmpdir(), 'rtl_studio_test_uart.vhd');
   fs.writeFileSync(tmpVhdl, [
     'library ieee;',
@@ -488,6 +483,8 @@ test('VHDL-2019 navigation, Go to Implementation (entity -> arch), Outline, and 
 // 4. HDL Design Hierarchy Tree View
 // ===========================================================================
 test('HDL Design Hierarchy builds tb_mdp3_mbp_top -> u_dut -> 12 submodules tree', () => {
+  testEnv.requireProject();
+
   const tree = harness.getTreeProvider();
   assert.ok(tree, 'TreeDataProvider should be registered');
   const roots = tree.getChildren();
@@ -504,6 +501,8 @@ test('HDL Design Hierarchy builds tb_mdp3_mbp_top -> u_dut -> 12 submodules tree
 // 5. Schematic Viewer: RTL (Yosys) + Testbench (Slang AST) + Drill-down + Back/Forward
 // ===========================================================================
 test('Schematic Viewer opens Testbench, dives into DUT RTL, and navigates Back/Forward', async () => {
+  testEnv.requireProject();
+
   const openDiagram = harness.commands.get('rtlSchematic.openDiagram');
   assert.ok(openDiagram);
 
@@ -583,6 +582,9 @@ test('VSIX archive packages cleanly and contains all required files', () => {
 // 7. RTL Studio Sidebar: Projects, Sources/Libraries, Testbenches & Setup Verify
 // ===========================================================================
 test('RTL Studio sidebar registers all views, discovers libraries & testbenches, and verifies toolchain', async () => {
+  testEnv.requireProject();
+  testEnv.requireToolchain();
+
   for (const viewId of [
     'rtlStudio.projectsView',
     'rtlStudio.filesView',
@@ -657,18 +659,34 @@ test('RTL Studio sidebar registers all views, discovers libraries & testbenches,
     if (switched) selectProject(activeName);
   }
 
-  // Verify OSS CAD Suite toolchain check
+  // Verify OSS CAD Suite toolchain check (each tool resolved from its own setting)
   const { verifyToolchainSetup } = require('../src/sidebarViews');
-  const checks = await verifyToolchainSetup(YOSYS_BIN);
+  const checks = await verifyToolchainSetup();
   assert.ok(checks.every(c => c.ok), `All toolchain checks should pass: ${JSON.stringify(checks)}`);
+
+  // The settings panel must expose a path field for every tool it resolves
+  const configProvider = harness.webviewViewProviders.get('rtlStudio.configurationView');
+  const html = configProvider._buildHtml({ asWebviewUri: (v) => v, cspSource: '' });
+  for (const key of ['yosysPath', 'slangPath', 'ghdlPath', 'dotPath']) {
+    assert.ok(html.includes(`id="${key}"`), `Settings panel should expose a ${key} field`);
+    assert.ok(
+      html.includes(`$('${key}').onchange`) || html.includes(`$(key).onchange`),
+      `Settings panel should wire ${key} updates`
+    );
+    assert.ok(html.includes(`msg.settings.${key}`), `Settings panel should sync ${key} from the extension`);
+  }
 });
 
 // ===========================================================================
 // 8. Static Constants, VCC (1's), and GND (0's) Connected to MUX Inputs
 // ===========================================================================
 test('MUX static default inputs are connected to VCC, GND, or Constant blocks in mdp3_sbe_decoder', async () => {
+  testEnv.requireProject();
+  testEnv.requireToolchain();
+
   const { elaborateModule } = require('../src/yosysRunner');
   const graph = await elaborateModule({
+    toolchain: testEnv.toolchain,
     yosysPath: YOSYS_BIN,
     targetFile: SBE_FILE,
     topModule: 'mdp3_sbe_decoder'
@@ -699,6 +717,8 @@ test('MUX static default inputs are connected to VCC, GND, or Constant blocks in
 // 9. Output Activity Logging, View Waveform (.fst) & VaporView Requirement
 // ===========================================================================
 test('RTL Studio logs commands/activity to Output panel and opens .fst waveform via default viewer', async () => {
+  testEnv.requireProject();
+
   const pkg = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'package.json'), 'utf8'));
   assert.ok(
     Array.isArray(pkg.extensionDependencies) && pkg.extensionDependencies.includes('lramseyer.vaporview'),
@@ -727,6 +747,8 @@ test('RTL Studio logs commands/activity to Output panel and opens .fst waveform 
 // 10. Automated Dependency Installer Scripts & First-Run Prompt
 // ===========================================================================
 test('Dependency installer scripts are valid and startup prompt handles missing vs existing toolchain', async () => {
+  testEnv.requireToolchain();
+
   const shPath = path.join(EXT_ROOT, 'scripts', 'install-deps.sh');
   const psPath = path.join(EXT_ROOT, 'scripts', 'install-deps.ps1');
   assert.ok(fs.existsSync(shPath), 'scripts/install-deps.sh should exist');
@@ -800,6 +822,8 @@ test('Dependency installer scripts are valid and startup prompt handles missing 
 // 11. VHDL Schematic Viewer: Synthesizable RTL (Yosys -m ghdl) & Testbench Fallback
 // ===========================================================================
 test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to structural schematic with DUT drill-down', async () => {
+  testEnv.requireToolchain();
+
   const { elaborateModule, extractModuleName } = require('../src/yosysRunner');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl_studio_vhdl_schem_'));
   const rtlFile = path.join(tmpDir, 'my_mux_reg.vhd');
@@ -908,6 +932,8 @@ test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to str
 });
 
 test('VHDL submodule drill-down resolves GHDL <entity>_B<arch> module names to entity definitions', async () => {
+  testEnv.requireToolchain();
+
   const { elaborateModule, vhdlEntityNameFromModule, findVhdlEntityDefSrc } = require('../src/yosysRunner');
   const yosys = YOSYS_BIN;
   if (!fs.existsSync(yosys)) {
@@ -1035,6 +1061,8 @@ test('VHDL submodule drill-down resolves GHDL <entity>_B<arch> module names to e
 });
 
 test('VHDL using the legacy Synopsys arithmetic packages elaborates with -fsynopsys', async () => {
+  testEnv.requireToolchain();
+
   const { elaborateModule } = require('../src/yosysRunner');
   if (!fs.existsSync(YOSYS_BIN)) {
     test.skip(true, 'OSS CAD Suite (yosys) not installed');
@@ -1125,6 +1153,8 @@ test('VHDL using the legacy Synopsys arithmetic packages elaborates with -fsynop
 });
 
 test('VHDL lint analyzes project sources with -fsynopsys and attributes diagnostics per file', () => {
+  testEnv.requireToolchain();
+
   const { HdlDiagnosticsManager } = require('../src/hdlDiagnostics');
   const src = fs.readFileSync(path.join(EXT_ROOT, 'src', 'hdlDiagnostics.js'), 'utf8');
 
@@ -1138,4 +1168,52 @@ test('VHDL lint analyzes project sources with -fsynopsys and attributes diagnost
   // The GHDL invocation used for elaboration carries the same flag
   const runner = fs.readFileSync(path.join(EXT_ROOT, 'src', 'yosysRunner.js'), 'utf8');
   assert.ok(runner.includes('ghdl --std=08 -fsynopsys'), 'ghdl elaboration should pass -fsynopsys');
+});
+
+test('toolchain paths resolve from the rtlSchematic.* settings, never a hardcoded machine path', () => {
+  const toolPaths = require('../src/toolPaths');
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'rtl-toolpaths-'));
+  try {
+    // 1. An explicit setting wins over every auto-detection rule.
+    const fakeBin = path.join(tmp, 'bin');
+    fs.mkdirSync(fakeBin);
+    const fakeYosys = path.join(fakeBin, toolPaths.exeName('yosys'));
+    const fakeGhdl = path.join(fakeBin, toolPaths.exeName('ghdl'));
+    fs.writeFileSync(fakeYosys, '');
+    fs.writeFileSync(fakeGhdl, '');
+    assert.equal(
+      toolPaths.resolveToolPath('yosys', fakeYosys, ''),
+      fakeYosys,
+      'an explicit rtlSchematic.yosysPath must be honored verbatim'
+    );
+
+    // 2. A leading `~` in a setting expands to the home directory.
+    const homeYosys = path.join(os.homedir(), 'oss-cad-suite', 'bin', toolPaths.exeName('yosys'));
+    const candidates = toolPaths.toolCandidates('yosys', '~/oss-cad-suite/bin/yosys', '');
+    assert.equal(candidates[0], homeYosys, 'a leading ~ must expand to the home directory');
+
+    // 3. With no setting, the yosys sibling is used when it exists.
+    assert.equal(
+      toolPaths.resolveToolPath('ghdl', '', fakeYosys),
+      fakeGhdl,
+      'ghdl should resolve next to the configured yosys'
+    );
+
+    // 4. With nothing on disk, the bare command name falls back to PATH.
+    const missBin = path.join(tmp, 'missing');
+    assert.equal(toolPaths.resolveToolPath('slang', '', path.join(missBin, 'yosys')), 'slang');
+
+    // 5. GHDL_PREFIX/PATH are derived from the resolved bin directory.
+    const env = toolPaths.buildToolEnv({ binDir: fakeBin });
+    assert.ok(env.PATH.split(process.platform === 'win32' ? ';' : ':').includes(fakeBin));
+
+    // 6. No source file may embed a machine-specific absolute path.
+    for (const f of fs.readdirSync(path.join(EXT_ROOT, 'src'))) {
+      const body = fs.readFileSync(path.join(EXT_ROOT, 'src', f), 'utf8');
+      assert.ok(!/\/Users\/[a-z]/i.test(body), `${f} should not hardcode a macOS user path`);
+      assert.ok(!/\/home\/[a-z]/i.test(body), `${f} should not hardcode a Linux user path`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

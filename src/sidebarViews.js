@@ -5,7 +5,8 @@ const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
 const { resolveFromRoot } = require('./projectManager');
-const { getDefaultYosysPath, resolveEffectiveYosysPath } = require('./toolchainInstaller');
+const { resolveEffectiveYosysPath } = require('./toolchainInstaller');
+const toolPaths = require('./toolPaths');
 
 // ---------------------------------------------------------------------------
 // 1. Projects View
@@ -313,21 +314,21 @@ function checkToolVersion(binPath, args, extraEnv) {
   });
 }
 
-async function verifyToolchainSetup(yosysPath) {
-  const isExplicitPath = Boolean(yosysPath && (path.isAbsolute(yosysPath) || yosysPath.includes(path.sep) || yosysPath.includes('/')));
-  const binDir = isExplicitPath ? path.dirname(yosysPath) : '';
-  const resolveTool = (name) => (binDir ? path.join(binDir, name) : name);
-  const ghdlEnv = { ...process.env };
-  if (binDir && !ghdlEnv.GHDL_PREFIX) {
-    const prefix = path.resolve(binDir, '..', 'lib', 'ghdl');
-    if (fs.existsSync(prefix)) ghdlEnv.GHDL_PREFIX = prefix;
-  }
+async function verifyToolchainSetup() {
+  const toolchain = toolPaths.resolveToolchain({
+    'rtlSchematic.yosysPath': vscode.workspace.getConfiguration('rtlSchematic').get('yosysPath', ''),
+    'rtlSchematic.slangPath': vscode.workspace.getConfiguration('rtlSchematic').get('slangPath', ''),
+    'rtlSchematic.ghdlPath': vscode.workspace.getConfiguration('rtlSchematic').get('ghdlPath', ''),
+    'rtlSchematic.dotPath': vscode.workspace.getConfiguration('rtlSchematic').get('dotPath', '')
+  });
+  const yosysPath = resolveEffectiveYosysPath(toolchain.yosys);
+  const ghdlEnv = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(yosysPath) });
   const checks = [
-    { name: 'yosys', path: yosysPath || 'yosys', args: ['-V'] },
-    { name: 'slang', path: resolveTool('slang'), args: ['--version'] },
-    { name: 'dot (Graphviz)', path: resolveTool('dot'), args: ['-V'] },
-    { name: 'ghdl (VHDL)', path: resolveTool('ghdl'), args: ['--version'] },
-    { name: 'yosys -m ghdl (VHDL schematics)', path: yosysPath || 'yosys', args: ['-m', 'ghdl', '-p', 'help ghdl'], env: ghdlEnv }
+    { name: 'yosys', path: yosysPath, args: ['-V'] },
+    { name: 'slang', path: toolPaths.resolveToolPath('slang', toolchain.slang, yosysPath), args: ['--version'] },
+    { name: 'dot (Graphviz)', path: toolPaths.resolveToolPath('dot', toolchain.dot, yosysPath), args: ['-V'] },
+    { name: 'ghdl (VHDL)', path: toolPaths.resolveToolPath('ghdl', toolchain.ghdl, yosysPath), args: ['--version'] },
+    { name: 'yosys -m ghdl (VHDL schematics)', path: yosysPath, args: ['-m', 'ghdl', '-p', 'help ghdl'], env: ghdlEnv }
   ];
   const results = [];
   for (const c of checks) {
@@ -357,6 +358,9 @@ class ConfigurationWebviewProvider {
     const cfg = vscode.workspace.getConfiguration('rtlSchematic');
     return {
       yosysPath: resolveEffectiveYosysPath(cfg.get('yosysPath', '')),
+      slangPath: cfg.get('slangPath', ''),
+      ghdlPath: cfg.get('ghdlPath', ''),
+      dotPath: cfg.get('dotPath', ''),
       enableLinting: cfg.get('enableLinting', true),
       lintOnOpen: cfg.get('lintOnOpen', true),
       showCodeLenses: cfg.get('showCodeLenses', true),
@@ -389,7 +393,7 @@ class ConfigurationWebviewProvider {
         }
         this.refresh();
       } else if (msg.type === 'verifySetup') {
-        const results = await verifyToolchainSetup(this.getYosysPath());
+        const results = await verifyToolchainSetup();
         webviewView.webview.postMessage({ type: 'verifyResults', results });
       } else if (msg.type === 'setupToolchain') {
         await vscode.commands.executeCommand('rtlStudio.setupToolchain');
@@ -457,8 +461,14 @@ class ConfigurationWebviewProvider {
   </div>
 
   <div class="section-title">Extension Settings</div>
-  <label for="yosysPath">OSS CAD Suite (yosys path)</label>
-  <input type="text" id="yosysPath" placeholder="${getDefaultYosysPath()}" />
+  <label for="yosysPath">Yosys Binary</label>
+  <input type="text" id="yosysPath" placeholder="auto (sibling of the other tools, or PATH)" />
+  <label for="slangPath">Slang Binary (SystemVerilog)</label>
+  <input type="text" id="slangPath" placeholder="auto (sibling of yosys, or PATH)" />
+  <label for="ghdlPath">GHDL Binary (VHDL)</label>
+  <input type="text" id="ghdlPath" placeholder="auto (sibling of yosys, or PATH)" />
+  <label for="dotPath">Graphviz dot Binary</label>
+  <input type="text" id="dotPath" placeholder="auto (sibling of yosys, or PATH)" />
   <div class="setting-row"><label for="enableLinting">Real-Time Linting (slang/ghdl)</label><input type="checkbox" id="enableLinting" /></div>
   <div class="setting-row"><label for="lintOnOpen">Lint on File Open</label><input type="checkbox" id="lintOnOpen" /></div>
   <div class="setting-row"><label for="showCodeLenses">Show Code Lenses</label><input type="checkbox" id="showCodeLenses" /></div>
@@ -492,7 +502,9 @@ class ConfigurationWebviewProvider {
   $('btnLoad').onclick = () => vscode.postMessage({ type: 'loadSettings' });
   $('btnDocs').onclick = () => vscode.postMessage({ type: 'openDocs' });
 
-  $('yosysPath').onchange = e => vscode.postMessage({ type: 'updateSetting', key: 'yosysPath', value: e.target.value.trim() });
+  for (const key of ['yosysPath', 'slangPath', 'ghdlPath', 'dotPath']) {
+    $(key).onchange = e => vscode.postMessage({ type: 'updateSetting', key, value: e.target.value.trim() });
+  }
   for (const key of ['enableLinting', 'lintOnOpen', 'showCodeLenses', 'hideClkRstByDefault']) {
     $(key).onchange = e => vscode.postMessage({ type: 'updateSetting', key, value: e.target.checked });
   }
@@ -501,6 +513,9 @@ class ConfigurationWebviewProvider {
     const msg = ev.data;
     if (msg.type === 'syncSettings' && msg.settings) {
       $('yosysPath').value = msg.settings.yosysPath || '';
+      $('slangPath').value = msg.settings.slangPath || '';
+      $('ghdlPath').value = msg.settings.ghdlPath || '';
+      $('dotPath').value = msg.settings.dotPath || '';
       $('enableLinting').checked = !!msg.settings.enableLinting;
       $('lintOnOpen').checked = !!msg.settings.lintOnOpen;
       $('showCodeLenses').checked = !!msg.settings.showCodeLenses;

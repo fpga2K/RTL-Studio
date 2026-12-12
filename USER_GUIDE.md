@@ -79,7 +79,7 @@ Under **Watchers**, click **`+`** to track additional folders or filelists assoc
 
 ### Extension Settings & Configuration
 In the **Extension Settings & Configuration** panel, you can adjust settings inline or manage configurations:
-- **OSS CAD Suite (`yosys` path):** Defaults to `~/oss-cad-suite/bin/yosys` (`/home/<username>/oss-cad-suite/bin/yosys` on Linux, `/Users/<username>/oss-cad-suite/bin/yosys` on macOS). `slang`, `dot`, and `ghdl` are resolved automatically from the same `bin/` directory.
+- **Tool binaries (`yosys`, `slang`, `ghdl`, `dot`):** Each has its own setting (`rtlSchematic.yosysPath`, `rtlSchematic.slangPath`, `rtlSchematic.ghdlPath`, `rtlSchematic.dotPath`). Leave a field empty to auto-detect that tool next to `yosys`, in a standard OSS CAD Suite location, or on `PATH`. A leading `~` is expanded in every path.
 - **Real-Time Linting (`rtlSchematic.enableLinting`):** Enable/disable background `slang` and `ghdl` linting.
 - **Lint on File Open (`rtlSchematic.lintOnOpen`):** Automatically lint HDL files when opened (in addition to on save).
 - **Show Code Lenses (`rtlSchematic.showCodeLenses`):** Toggle inline `Open Schematic` and reference-count links above modules, interfaces, and entities.

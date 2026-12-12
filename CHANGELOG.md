@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.9 — Settings-Driven Toolchain Paths (No Hardcoded Paths)
+- **New Settings:** `rtlSchematic.slangPath`, `rtlSchematic.ghdlPath`, and `rtlSchematic.dotPath` let you point each tool at an explicit binary. They appear in the Settings UI and in the **Extension Settings & Configuration** panel. Empty values keep the previous behaviour: the tool is found next to `rtlSchematic.yosysPath`, in a well-known OSS CAD Suite location, or on `PATH`.
+- **Shared Resolver (`src/toolPaths.js`):** A single pure module now resolves every toolchain path (`resolveToolPath`, `resolveToolchain`, `toolCandidates`, `buildToolEnv`, `expandHome`) and expands a leading `~` in configured paths. `hdlDiagnostics.js`, `slangTbRunner.js`, `yosysRunner.js`, `sidebarViews.js`, and `extension.js` all resolve through it instead of duplicating sibling/PATH heuristics.
+- **Hardcoded Path Removed:** Dropped the stale developer default (`/Users/.../oss-cad-suite/bin/yosys`) from `src/toolchainInstaller.js`; the default is derived from the current user's home directory.
+- **Test Configuration:** `test/testEnv.js` is the single source for tool and project locations in both suites, read from `RTL_STUDIO_YOSYS`, `RTL_STUDIO_SLANG`, `RTL_STUDIO_GHDL`, `RTL_STUDIO_DOT`, `RTL_STUDIO_TOOLCHAIN_BIN`, `RTL_STUDIO_RTL_PROJECT`, and `RTL_STUDIO_TB_FILE`. The hardcoded candidate lists in `test/extension.test.js` and `test/ui/generate-fixtures.js` are gone. Tests that need an external tool or project now fail with a message naming the settings instead of a cryptic tool error.
+- **Tests:** Added a regression test for the settings-driven resolution (explicit setting wins, `~` expansion, sibling lookup, `PATH` fallback, derived `GHDL_PREFIX`/`PATH`, and a repo-wide check that no source file embeds a machine-specific absolute path). Node suite is now 19/19.
+
 ## 0.8.8 — GHDL `-fsynopsys` Support for Legacy Quartus VHDL
 - **Schematic Viewer Fix:** VHDL elaboration now runs `ghdl --std=08 -fsynopsys …`, so designs using the legacy Synopsys packages (`std_logic_arith`, `std_logic_unsigned`, `std_logic_signed`) — as produced by Quartus/Altera IP — no longer fail with *"use of synopsys package … needs the -fsynopsys option"*.
 - **VHDL Linting Fix:** `ghdl -s --std=08 -fsynopsys` now analyzes the project's VHDL sources together (instead of a single file), so `use work.<pkg>.all` resolves and spurious *"unit … not found in library work"* errors disappear. Diagnostics are attributed to the file that GHDL actually reports, matching the existing `slang` behavior.
