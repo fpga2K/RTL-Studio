@@ -645,13 +645,44 @@ function buildTestbenchGraph(ast, topName, projectRoot, projectFiles) {
 }
 
 /**
+ * Locate the standalone `slang` binary: next to the configured yosys, in a
+ * known OSS CAD Suite install, or on PATH. A bare `yosys` on PATH (e.g. a
+ * Homebrew build) has no sibling slang, so sibling-only lookup spuriously fails.
+ */
+function resolveSlangBinary(yosysPath) {
+  const exeName = process.platform === 'win32' ? 'slang.exe' : 'slang';
+  const candidates = [];
+  if (yosysPath) {
+    const sibling = path.join(path.dirname(yosysPath), exeName);
+    if (fs.existsSync(sibling)) candidates.push(sibling);
+  }
+  const home = os.homedir();
+  candidates.push(
+    path.join(home, 'oss-cad-suite', 'bin', exeName),
+    path.join(home, 'Documents', 'oss-cad-suite', 'bin', exeName),
+    path.join(home, '.rtl-studio', 'oss-cad-suite', 'bin', exeName),
+    path.join('/opt', 'oss-cad-suite', 'bin', exeName),
+    path.join('/usr', 'local', 'oss-cad-suite', 'bin', exeName)
+  );
+  for (const cand of candidates) {
+    if (fs.existsSync(cand)) return cand;
+  }
+  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+    if (!dir) continue;
+    const cand = path.join(dir, exeName);
+    if (fs.existsSync(cand)) return cand;
+  }
+  return null;
+}
+
+/**
  * Elaborate a non-synthesizable SystemVerilog testbench using standalone `slang --ast-json`.
  */
 function elaborateTestbenchWithSlang({ yosysPath, targetFile, topModule, files, projectRoot }) {
   return new Promise((resolve, reject) => {
-    const slangPath = path.join(path.dirname(yosysPath), 'slang');
-    if (!fs.existsSync(slangPath)) {
-      return reject(new Error(`Standalone slang binary not found at ${slangPath}`));
+    const slangPath = resolveSlangBinary(yosysPath);
+    if (!slangPath) {
+      return reject(new Error('Standalone slang binary not found (looked next to yosys, in OSS CAD Suite installs, and on PATH)'));
     }
 
     const tmpAst = path.join(
@@ -697,4 +728,4 @@ function elaborateTestbenchWithSlang({ yosysPath, targetFile, topModule, files, 
   });
 }
 
-module.exports = { elaborateTestbenchWithSlang };
+module.exports = { elaborateTestbenchWithSlang, resolveSlangBinary };

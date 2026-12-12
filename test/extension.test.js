@@ -302,7 +302,11 @@ test('Extension activates non-blocking and reports indexing progress in bottom s
     await new Promise(r => setTimeout(r, 25));
   }
   assert.ok(harness.statusBarUpdates.some(t => t.includes('Indexing HDL')), 'Status bar should report indexing progress');
-  assert.ok(sb.text.includes('Ready (14 files'), `Expected Ready (14 files...), got: ${sb.text}`);
+  // File/symbol counts depend on the workspace contents, so assert the shape only.
+  const m = /Ready \((\d+) files · (\d+) symbols\)$/.exec(sb.text);
+  assert.ok(m, `Expected "Ready (<n> files · <n> symbols)", got: ${sb.text}`);
+  assert.ok(Number(m[1]) > 0, `Expected a non-zero indexed file count, got: ${sb.text}`);
+  assert.ok(Number(m[2]) > 0, `Expected a non-zero symbol count, got: ${sb.text}`);
 });
 
 // ===========================================================================
@@ -574,21 +578,62 @@ test('RTL Studio sidebar registers all views, discovers libraries & testbenches,
   const projects = harness.treeProviders.get('rtlStudio.projectsView').getChildren();
   assert.ok(projects.length >= 1 && typeof projects[0].label === 'string' && projects[0].label.length > 0);
 
+  // The active project can be switched from the sidebar, so assert against whichever
+  // project is currently active rather than a hardcoded one.
+  const cfgPath = path.join(RTL_PROJECT, '.rtl-studio.json');
+  const savedCfg = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : { projects: [] };
+  const activeName = savedCfg.activeProject || (savedCfg.projects[0] && savedCfg.projects[0].name) || '';
+  const activeProj = savedCfg.projects.find(p => p.name === activeName) || savedCfg.projects[0] || null;
+
   const filesRoot = harness.treeProviders.get('rtlStudio.filesView').getChildren();
-  const rtlLib = filesRoot.find(n => n.nodeKind === 'library' && n.libraryName === 'rtl');
-  const tbLib = filesRoot.find(n => n.nodeKind === 'library' && n.libraryName === 'tb');
-  assert.ok(rtlLib && tbLib, 'Should auto-discover rtl and tb libraries');
-  const rtlFiles = harness.treeProviders.get('rtlStudio.filesView').getChildren(rtlLib);
-  assert.ok(rtlFiles.length >= 10, `Expected >=10 rtl files, got ${rtlFiles.length}`);
+  const libNodes = filesRoot.filter(n => n.nodeKind === 'library');
+  assert.ok(libNodes.length >= 1, 'Files view should list the active project libraries');
+  assert.deepEqual(
+    libNodes.map(n => n.libraryName).sort(),
+    ((activeProj && activeProj.libraries) || []).map(l => l.name).sort(),
+    'Files view libraries should match the active project configuration'
+  );
+  for (const lib of libNodes) {
+    const libFiles = harness.treeProviders.get('rtlStudio.filesView').getChildren(lib);
+    const expected = (activeProj.libraries.find(l => l.name === lib.libraryName) || { files: [] }).files;
+    assert.equal(libFiles.length, expected.length, `Library ${lib.libraryName} should list all its files`);
+    for (const f of libFiles) {
+      assert.ok(f.file && fs.existsSync(f.file), `Listed file is missing on disk: ${f.file}`);
+    }
+  }
+
+  if (activeName === 'cme_rtl') {
+    const rtlLib = libNodes.find(n => n.libraryName === 'rtl');
+    const tbLib = libNodes.find(n => n.libraryName === 'tb');
+    assert.ok(rtlLib && tbLib, 'Should auto-discover rtl and tb libraries');
+    const rtlFiles = harness.treeProviders.get('rtlStudio.filesView').getChildren(rtlLib);
+    assert.ok(rtlFiles.length >= 10, `Expected >=10 rtl files, got ${rtlFiles.length}`);
+  }
 
   const tbs = harness.treeProviders.get('rtlStudio.testbenchesView').getChildren();
   const tbNode = tbs.find(t => t.moduleType === 'tb_mdp3_mbp_top');
   assert.ok(tbNode, 'Should discover tb_mdp3_mbp_top testbench');
 
-  // Run testbench check and verify output appears in Testbenches - Output
-  await harness.commands.get('rtlStudio.runTestbench')(tbNode);
-  const tbOutputs = harness.treeProviders.get('rtlStudio.tbOutputView').getChildren();
-  assert.ok(tbOutputs.some(o => o.label === 'tb_mdp3_mbp_top' && o.description.includes('PASS')), 'Testbench run should record PASS');
+  // The compile pulls in the active project's library files, so run it against the
+  // project that actually owns the testbench and restore the previous selection.
+  const tbBase = path.basename(tbNode.file);
+  const ownerProj = (savedCfg.projects || []).find(proj =>
+    (proj.libraries || []).some(l => (l.files || []).some(f => path.basename(f) === tbBase))
+  );
+  const selectProject = harness.commands.get('rtlStudio.selectProject');
+  const switched = Boolean(ownerProj) && ownerProj.name !== activeName;
+  if (switched) selectProject(ownerProj.name);
+  try {
+    await harness.commands.get('rtlStudio.runTestbench')(tbNode);
+    const tbOutputs = harness.treeProviders.get('rtlStudio.tbOutputView').getChildren();
+    const entry = tbOutputs.find(o => o.label === 'tb_mdp3_mbp_top');
+    assert.ok(entry, 'Testbench run should be recorded in Testbenches - Output');
+    assert.equal(typeof entry.resultIndex, 'number', 'Testbench result should expose its history index');
+    assert.match(entry.description, /^PASS · \d+ms · /, `Testbench run should record PASS with a duration, got: ${entry.description}`);
+    assert.match(entry.tooltip || '', /:\s*\d+ errors,\s*\d+ warnings$/, `Testbench tooltip should summarize diagnostics, got: ${entry.tooltip}`);
+  } finally {
+    if (switched) selectProject(activeName);
+  }
 
   // Verify OSS CAD Suite toolchain check
   const { verifyToolchainSetup } = require('../src/sidebarViews');
@@ -835,6 +880,133 @@ test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to str
     assert.ok(dutBlk.defSrc && dutBlk.defSrc.file === path.resolve(rtlFile), 'u_dut defSrc should link to My_Mux_Reg entity file');
     assert.ok(tbGraph.blocks.some(b => b.symbolKind === 'tb_block'), 'VHDL TB should include TB process blocks');
     assert.ok(tbGraph.nets.length >= 4, 'VHDL TB should wire signal nets to DUT');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('VHDL submodule drill-down resolves GHDL <entity>_B<arch> module names to entity definitions', async () => {
+  const { elaborateModule, vhdlEntityNameFromModule, findVhdlEntityDefSrc } = require('../src/yosysRunner');
+  const yosys = '/Users/manojv/Documents/oss-cad-suite/bin/yosys';
+  if (!fs.existsSync(yosys)) {
+    test.skip(true, 'OSS CAD Suite (yosys) not installed');
+    return;
+  }
+
+  // 1. GHDL module-name de-mangling
+  assert.equal(vhdlEntityNameFromModule('accumulator_Brtl'), 'accumulator');
+  assert.equal(vhdlEntityNameFromModule('mid_mod_Bstruct'), 'mid_mod');
+  assert.equal(vhdlEntityNameFromModule('dsp_top'), 'dsp_top');
+  assert.equal(vhdlEntityNameFromModule('leaf_Bbehavior'), 'leaf');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-vhdl-drill-'));
+  try {
+    const files = {
+      'acc_ent.vhd': [
+        'library ieee;',
+        'use ieee.std_logic_1164.all;',
+        '',
+        'entity accumulator is',
+        '  port (',
+        '    clk : in  std_logic;',
+        '    rst : in  std_logic;',
+        '    en  : in  std_logic;',
+        '    d   : in  std_logic_vector(7 downto 0);',
+        '    q   : out std_logic_vector(7 downto 0)',
+        '  );',
+        'end entity accumulator;',
+        ''
+      ].join('\n'),
+      'acc_arch.vhd': [
+        'library ieee;',
+        'use ieee.std_logic_1164.all;',
+        '',
+        'architecture rtl of accumulator is',
+        '  signal acc : std_logic_vector(7 downto 0);',
+        'begin',
+        '  process (clk) is',
+        '  begin',
+        '    if rising_edge(clk) then',
+        '      if rst = \'1\' then',
+        '        acc <= (others => \'0\');',
+        '      elsif en = \'1\' then',
+        '        acc <= d;',
+        '      end if;',
+        '    end if;',
+        '  end process;',
+        '  q <= acc;',
+        'end architecture rtl;',
+        ''
+      ].join('\n'),
+      'top_ent.vhd': [
+        'library ieee;',
+        'use ieee.std_logic_1164.all;',
+        '',
+        'entity dsp_top is',
+        '  port (',
+        '    clk    : in  std_logic;',
+        '    rst    : in  std_logic;',
+        '    start  : in  std_logic;',
+        '    sample : in  std_logic_vector(7 downto 0);',
+        '    result : out std_logic_vector(7 downto 0)',
+        '  );',
+        'end entity dsp_top;',
+        ''
+      ].join('\n'),
+      'top_arch.vhd': [
+        'library ieee;',
+        'use ieee.std_logic_1164.all;',
+        '',
+        'architecture structural of dsp_top is',
+        '  component accumulator is',
+        '    port (',
+        '      clk : in  std_logic;',
+        '      rst : in  std_logic;',
+        '      en  : in  std_logic;',
+        '      d   : in  std_logic_vector(7 downto 0);',
+        '      q   : out std_logic_vector(7 downto 0)',
+        '    );',
+        '  end component;',
+        '',
+        '  signal acc_q : std_logic_vector(7 downto 0);',
+        'begin',
+        '  u_acc : component accumulator',
+        '    port map (',
+        '      clk => clk,',
+        '      rst => rst,',
+        '      en  => start,',
+        '      d   => sample,',
+        '      q   => acc_q',
+        '    );',
+        '',
+        '  result <= acc_q;',
+        'end architecture structural;',
+        ''
+      ].join('\n')
+    };
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(tmpDir, name), content, 'utf8');
+    }
+
+    // 2. Elaboration resolves the submodule definition to the entity declaration
+    const graph = await elaborateModule({
+      yosysPath: yosys,
+      targetFile: path.join(tmpDir, 'top_arch.vhd'),
+      topModule: 'dsp_top'
+    });
+    assert.equal(graph.moduleName, 'dsp_top');
+
+    const sub = graph.blocks.find(b => b.isSubmodule);
+    assert.ok(sub, 'mixed VHDL hierarchy should expose a submodule block');
+    assert.equal(sub.type, 'accumulator_Brtl', 'GHDL names the submodule module <entity>_B<arch>');
+    assert.ok(sub.defSrc, 'VHDL submodule should resolve a definition source');
+    assert.ok(sub.defSrc.file.endsWith('acc_ent.vhd'), `defSrc should point at the entity file, got ${sub.defSrc.file}`);
+    assert.equal(sub.defSrc.startLine, 4, 'defSrc should point at the entity declaration line');
+
+    // 3. Direct helper lookups
+    const def = findVhdlEntityDefSrc('accumulator', Object.keys(files).map(n => path.join(tmpDir, n)));
+    assert.ok(def && def.file.endsWith('acc_ent.vhd'));
+    assert.equal(findVhdlEntityDefSrc('nonexistent_unit', Object.keys(files).map(n => path.join(tmpDir, n))), null);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

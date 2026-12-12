@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.7 — Schematic Viewer UI Test Suite & VHDL Drill-Down Fixes
+- **Playwright UI Test Suite (`test/ui/`):** Added 51 browser-driven tests that exercise the schematic webview end to end — IEEE gate/VCC/GND/constant symbol rendering, Yosys-style port flags, bus nets and width badges, selection/cross-probing, drill-down, breadcrumbs, back/forward (toolbar, `Alt+←/→`, `Cmd+[/]`, mouse buttons 3/4), clk/rst filtering, search, pan/zoom/fit, SVG export, loading and error overlays. Fixtures come from real Yosys/`slang`/GHDL elaboration (`test/ui/generate-fixtures.js`).
+- **VHDL Submodule Drill-Down Fix:** GHDL's Yosys plugin names submodule modules `<entity>_B<architecture>` (e.g. `accumulator_Brtl`) and exports no `src` attributes, so double-click drill-down and **Open Submodule Definition** failed for VHDL hierarchies. Added `vhdlEntityNameFromModule()` and `findVhdlEntityDefSrc()` to `src/yosysRunner.js` to resolve the entity declaration, and the drill-down command now elaborates the entity name found in the submodule file.
+- **clk/rst Filter Re-Apply Fix:** A clock/reset net revealed by a search or cross-probe stayed visible after clearing the selection; `clearSelection()` now re-applies the clk/rst filter.
+- **Stale Cross-Probe Guard:** `selectElement()` now ignores unknown element kinds/ids instead of dimming the entire diagram with nothing selected.
+- **Self-Contained SVG Export:** The exported SVG now embeds the viewer stylesheet (inlined into the webview as `<style id="webviewStyles">`), so exported files keep their colors, stroke weights, and fonts outside VS Code.
+- **`hideClkRstByDefault` Honored:** The setting is now passed with each `renderGraph` message and applied as the initial filter state in the viewer.
+
+## 0.8.5 — Testbench Schematic Fixes for Quartus Simulation Output
+- **Complete HDL File Discovery:** `collectProjectFiles()` now gathers all HDL sources (`.v/.vh/.sv/.svh`) from the target directory and the Quartus-convention `submodules/` folder (packages first), so elaboration no longer fails with "unknown module" errors on Altera/Quartus-generated testbenches.
+- **Robust `slang` Resolution:** New `resolveSlangBinary()` locates the standalone `slang` binary next to the configured yosys, in known OSS CAD Suite installs, or on PATH — fixing the slang-AST testbench fallback when `yosysPath` is a bare `yosys` (e.g. Homebrew) without a sibling `slang`.
+- **Better Failure Reporting:** Elaboration errors now include the slang fallback failure reason instead of only the stale Yosys error.
+
 ## 0.8.4 — Hierarchy Top-Level Selection, Search & Yosys `-m slang` Fallback
 - **Hierarchy Top-Level Selection:** Added a checkmark (`$(check)`) button on Hierarchy items (`rtlSchematic.setHierarchyTop`) to select and persist the project's top-level module/entity in `.rtl-studio.json`, automatically hiding all other top levels once selected (with a **Show All Top Levels** button to clear).
 - **Hierarchy Search:** Added a **Search Top-Level Module/Entity** button (`$(search)`, `rtlSchematic.searchHierarchy`) in the Hierarchy title bar to search across all indexed modules/entities and select a top level directly.

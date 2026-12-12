@@ -226,13 +226,25 @@ function getWebviewHtml(context, webview) {
   const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.css'));
   const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
 
+  // Inline the stylesheet so the SVG export can embed it (and so the viewer needs
+  // one less webview resource round-trip).
+  let cssText = '';
+  try {
+    cssText = fs.readFileSync(vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.css').fsPath, 'utf8');
+  } catch (err) {
+    cssText = '';
+  }
+  const styleTag = cssText
+    ? `<style id="webviewStyles">${cssText}</style>`
+    : `<link rel="stylesheet" href="${styleUri}" />`;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${webview.cspSource} data: blob:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="stylesheet" href="${styleUri}" />
+  ${styleTag}
   <title>RTL Schematic Viewer</title>
 </head>
 <body>
@@ -372,7 +384,10 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
         const block = currentGraph.blocks.find(b => b.id === msg.id);
         if (!block || !block.isSubmodule) return;
         const subFile = (block.defSrc && block.defSrc.file) || currentTargetFile;
-        await loadAndRenderModule(context, subFile, block.type, 'push');
+        // GHDL names elaborated submodule modules `<entity>_B<arch>`, which is not a
+        // valid elaboration target; use the entity declared in the submodule file.
+        const subTop = isVhdlFile(subFile) ? (extractModuleName(subFile) || block.type) : block.type;
+        await loadAndRenderModule(context, subFile, subTop, 'push');
       } else if (msg.type === 'reload') {
         if (currentTargetFile && currentGraph) {
           graphCache.clear();
@@ -441,7 +456,8 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
     graph,
     breadcrumbs: navHistory.slice(0, navIndex + 1).map(h => h.moduleName),
     canGoBack: navIndex > 0,
-    canGoForward: navIndex < navHistory.length - 1
+    canGoForward: navIndex < navHistory.length - 1,
+    hideClkRst: Boolean(vscode.workspace.getConfiguration('rtlSchematic').get('hideClkRstByDefault', false))
   });
 
   return graph;

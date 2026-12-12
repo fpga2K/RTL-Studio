@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>RTL Schematic Viewer (test harness)</title>
+  <link rel="stylesheet" href="../../media/webview.css" />
+  <style id="webviewStyles"></style>
+</head>
+<body>
+  <div id="toolbar">
+    <div id="navLeft">
+      <div id="navButtons">
+        <button id="btnBack" class="nav-btn" title="Back (Mouse Back / Alt+←)" disabled>←</button>
+        <button id="btnForward" class="nav-btn" title="Forward (Mouse Forward / Alt+→)" disabled>→</button>
+      </div>
+      <div id="breadcrumbs"></div>
+    </div>
+    <div id="controls">
+      <input id="searchBox" type="text" placeholder="Search blocks, nets, ports..." />
+      <button id="btnClkRst" title="Toggle clock/reset nets">Hide clk/rst</button>
+      <button id="btnFit" title="Fit diagram to view">Fit</button>
+      <button id="btnZoomIn" title="Zoom in">+</button>
+      <button id="btnZoomOut" title="Zoom out">−</button>
+      <button id="btnReload" title="Re-elaborate with Yosys read_slang">Reload</button>
+      <button id="btnExport" title="Save SVG">Export SVG</button>
+    </div>
+  </div>
+  <div id="canvasWrap">
+    <div id="loadingOverlay" class="hidden">Elaborating RTL with Yosys read_slang…</div>
+    <svg id="schematicSvg" xmlns="http://www.w3.org/2000/svg">
+      <g id="viewport"></g>
+    </svg>
+  </div>
+  <div id="inspector">
+    <span id="inspectorText">Click any block, port, or net to jump to its source code. Double-click a submodule to dive in.</span>
+    <button id="btnGoToDef" class="hidden">Open Submodule Definition</button>
+  </div>
+  <script src="harness.js"></script>
+  <script src="../../media/webview.js"></script>
+</body>
+</html>

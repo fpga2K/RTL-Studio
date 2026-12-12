@@ -557,11 +557,22 @@
     viewport.querySelectorAll('.selected, .connected, .dimmed, .pulse').forEach(node => {
       node.classList.remove('selected', 'connected', 'dimmed', 'pulse');
     });
+    // Nets revealed by a selection (search / cross-probe) must be hidden again when
+    // the clk/rst filter is active.
+    applyClkRstFilter();
     updateInspector(null, null);
   }
 
   function selectElement(kind, id, { notifyExtension = true, panTo = false, pulse = false } = {}) {
     clearSelection();
+
+    // Ignore unknown kinds/ids (e.g. a stale cross-probe request) instead of
+    // dimming the whole diagram with nothing selected.
+    const kindClass = kind === 'block' ? 'block-group' : kind === 'port' ? 'port-group' : kind === 'net' ? 'net-group' : null;
+    if (!kindClass || !id) return;
+    const targetEl = viewport.querySelector(`.${kindClass}[data-id="${CSS.escape(id)}"]`);
+    if (!targetEl) return;
+
     selectedKind = kind;
     selectedId = id;
 
@@ -570,13 +581,9 @@
     let targetBox = null;
 
     if (kind === 'block' || kind === 'port') {
-      const selector = kind === 'block' ? `.block-group[data-id="${CSS.escape(id)}"]` : `.port-group[data-id="${CSS.escape(id)}"]`;
-      const targetEl = viewport.querySelector(selector);
-      if (targetEl) {
-        targetEl.classList.remove('dimmed');
-        targetEl.classList.add('selected');
-        if (pulse) targetEl.classList.add('pulse');
-      }
+      targetEl.classList.remove('dimmed');
+      targetEl.classList.add('selected');
+      if (pulse) targetEl.classList.add('pulse');
       if (currentGraph) {
         for (const n of currentGraph.nets) {
           const isConnected =
@@ -600,14 +607,11 @@
       }
       const r = layoutState && layoutState.nodeRects.get(id);
       if (r) targetBox = { x: r.x, y: r.y, width: r.w, height: r.h };
-    } else if (kind === 'net') {
-      const targetEl = viewport.querySelector(`.net-group[data-id="${CSS.escape(id)}"]`);
-      if (targetEl) {
-        targetEl.classList.remove('dimmed', 'hidden');
-        targetEl.classList.add('selected');
-        if (pulse) targetEl.classList.add('pulse');
-        if (targetEl.parentNode) targetEl.parentNode.appendChild(targetEl);
-      }
+    } else {
+      targetEl.classList.remove('dimmed', 'hidden');
+      targetEl.classList.add('selected');
+      if (pulse) targetEl.classList.add('pulse');
+      if (targetEl.parentNode) targetEl.parentNode.appendChild(targetEl);
       const net = currentGraph && currentGraph.nets.find(n => n.id === id);
       if (net) {
         const peerIds = new Set();
@@ -776,6 +780,26 @@
     requestAnimationFrame(fitToView);
   }
 
+  /**
+   * The viewer stylesheet inlined by the extension host, used to make exported
+   * SVG files self-contained. Falls back to the linked stylesheet when inline
+   * styles are unavailable.
+   */
+  function viewerCssText() {
+    const inline = document.getElementById('webviewStyles');
+    if (inline && inline.textContent.trim()) return inline.textContent;
+    try {
+      for (const sheet of document.styleSheets) {
+        if (sheet.ownerNode && sheet.ownerNode.id === 'webviewStyles') {
+          return Array.from(sheet.cssRules).map(r => r.cssText).join('\n');
+        }
+      }
+    } catch (_) {
+      // Cross-origin stylesheet: ignore and export without embedded styles
+    }
+    return '';
+  }
+
   // Pan & zoom interactions
   canvasWrap.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
@@ -890,6 +914,16 @@
     clone.setAttribute('height', String(Math.ceil(layoutState.height)));
     const vp = clone.querySelector('#viewport');
     if (vp) vp.setAttribute('transform', 'translate(0,0) scale(1)');
+
+    // Embedded styles keep exported SVGs faithful outside the webview, where the
+    // linked stylesheet is unavailable.
+    const css = viewerCssText();
+    if (css) {
+      const style = document.createElementNS(SVG_NS, 'style');
+      style.textContent = css;
+      clone.insertBefore(style, clone.firstChild);
+    }
+
     const serializer = new XMLSerializer();
     vscode.postMessage({ type: 'exportSvg', svgText: serializer.serializeToString(clone) });
   });
@@ -970,6 +1004,7 @@
       canGoForward = Boolean(msg.canGoForward);
       btnBack.disabled = !canGoBack;
       btnForward.disabled = !canGoForward;
+      if (typeof msg.hideClkRst === 'boolean') hideClkRst = msg.hideClkRst;
       renderGraph(msg.graph, msg.breadcrumbs);
     } else if (msg.type === 'focusElement') {
       selectElement(msg.kind, msg.id, { notifyExtension: false, panTo: true, pulse: true });

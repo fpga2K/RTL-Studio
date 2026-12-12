@@ -224,8 +224,23 @@ Run `scripts/bump.sh` in Terminal after committing and pushing code changes:
 
 ### Running the Automated Test Suite
 Run `node --test test/extension.test.js` from the repository root.
-- **Expected result (in normal Terminal with OSS CAD Suite access):** **15/15 passing**.
-- **Sandboxed agent shell note:** If an agent's shell sandbox lacks read/exec access to `~/Documents/oss-cad-suite`, the 5 tests that spawn `yosys`/`slang`/`ghdl` fail with `EPERM`, while the 10 pure-JS tests pass. Always verify full 15/15 in an unsandboxed Terminal when touching `yosysRunner.js`, `slangTbRunner.js`, `vhdlTbRunner.js`, or `hdlDiagnostics.js`.
+- **Expected result (in normal Terminal with OSS CAD Suite access):** **16/16 passing**.
+- **Sandboxed agent shell note:** If an agent's shell sandbox lacks read/exec access to `~/Documents/oss-cad-suite`, the tests that spawn `yosys`/`slang`/`ghdl` fail with `EPERM`, while the pure-JS tests pass. Always verify the full suite in an unsandboxed Terminal when touching `yosysRunner.js`, `slangTbRunner.js`, `vhdlTbRunner.js`, or `hdlDiagnostics.js`.
+
+### Running the Schematic Viewer UI Tests (Playwright)
+The webview (`media/webview.js`) is tested in a real Chromium browser:
+
+```bash
+cd test/ui
+npm install                 # installs @playwright/test (test-only; runtime deps stay zero)
+npx playwright install chromium
+npx playwright test        # 51 UI tests
+node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elaboration
+```
+
+- `test/ui/harness.html` mirrors the production webview DOM and replaces `acquireVsCodeApi()` with a message recorder (`window.__harness`).
+- `test/ui/fixtures/graphs.json` holds schematic graphs produced by the real toolchain (SV RTL, SV testbench via slang AST, VHDL RTL, mixed VHDL hierarchy, VHDL testbench) plus handcrafted edge cases (no Graphviz layout, constants only, empty design, quoted/bracketed identifiers, all gate symbol kinds).
+- SVG hit-testing note: SVG groups have no fill, so tests locate a point that resolves to the target via `elementFromPoint` before issuing a real mouse click. Playwright cannot synthesize mouse buttons 3/4, so those are dispatched as synthetic `MouseEvent`s.
 
 ---
 

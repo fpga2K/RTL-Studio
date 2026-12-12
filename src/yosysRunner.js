@@ -9,6 +9,49 @@ const { elaborateVhdlTestbench } = require('./vhdlTbRunner');
 
 const VHDL_EXTS = new Set(['.vhd', '.vhdl', '.vho', '.vht']);
 
+/**
+ * Locate the `entity <name> is` declaration line for a VHDL design unit.
+ * Used to cross-probe submodule definitions, which GHDL exports as
+ * `<entity>_B<architecture>` module names without `src` attributes.
+ */
+function findVhdlEntityDefSrc(entityName, projectFiles) {
+  if (!entityName) return null;
+  const escaped = String(entityName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`\\bentity\\s+${escaped}\\s+is\\b`, 'i');
+  for (const file of projectFiles || []) {
+    if (!isVhdlFile(file)) continue;
+    let lines;
+    try {
+      lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+    } catch (_) {
+      continue;
+    }
+    for (let i = 0; i < lines.length; i += 1) {
+      if (re.test(lines[i])) {
+        return {
+          file,
+          startLine: i + 1,
+          startCol: lines[i].search(/\S/) + 1,
+          endLine: i + 1,
+          endCol: lines[i].length
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * GHDL's Yosys plugin names submodule modules `<entity>_B<architecture>` (e.g.
+ * `accumulator_Brtl`). Recover the entity name so drill-down and cross-probing
+ * can resolve the real VHDL design unit.
+ */
+function vhdlEntityNameFromModule(moduleName) {
+  const key = String(moduleName || '');
+  const m = /^(.*)_B([A-Za-z][A-Za-z0-9_]*)$/.exec(key);
+  return m ? m[1] : key;
+}
+
 function isVhdlFile(filePath) {
   return VHDL_EXTS.has(path.extname(filePath || '').toLowerCase());
 }
@@ -223,16 +266,37 @@ function collectProjectFiles(targetFile) {
         } catch (_) {}
       }
     } else {
-      try {
-        const entries = fs.readdirSync(dir).sort();
-        for (const e of entries) {
-          if (e.endsWith('_pkg.sv') || e.endsWith('_if.sv')) {
-            discovered.push(path.join(dir, e));
+      // Collect every HDL source for the design: the target directory plus the
+      // `submodules/` directory conventionally used by Altera/Quartus
+      // simulation output. Elaboration needs all instances resolvable, so
+      // collecting only package files leads to "unknown module" errors.
+      const HDL_EXTS = new Set(['.v', '.vh', '.sv', '.svh']);
+      const scanDirs = [dir];
+      const sub = path.join(dir, 'submodules');
+      if (fs.existsSync(sub) && fs.statSync(sub).isDirectory()) {
+        scanDirs.push(sub);
+      }
+      for (const sd of scanDirs) {
+        try {
+          for (const e of fs.readdirSync(sd).sort()) {
+            const full = path.join(sd, e);
+            if (!HDL_EXTS.has(path.extname(e).toLowerCase())) continue;
+            if (!fs.statSync(full).isFile()) continue;
+            discovered.push(full);
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
     }
   }
+
+  // Pass packages/interfaces before the files that import them, which single-
+  // pass frontends (read_verilog) require.
+  const rankSvFile = (filePath) => {
+    const base = path.basename(filePath).toLowerCase();
+    if (base.endsWith('_pkg.sv') || base.endsWith('_pkg.svh')) return 0;
+    if (base.endsWith('_if.sv')) return 1;
+    return 2;
+  };
 
   const seen = new Set();
   const files = [];
@@ -245,6 +309,8 @@ function collectProjectFiles(targetFile) {
   }
   if (targetIsVhdl) {
     files.sort((a, b) => rankVhdlFile(a, absTarget) - rankVhdlFile(b, absTarget) || a.localeCompare(b));
+  } else {
+    files.sort((a, b) => rankSvFile(a) - rankSvFile(b) || a.localeCompare(b));
   }
   return { files, projectRoot };
 }
@@ -532,8 +598,10 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
           return resolve(tbGraph);
         } catch (tbErr) {
           const msg = (stderr || stdout || err.message || '').trim();
-          if (logger) logger.error(`Elaboration failed for ${modName}: ${msg.slice(-400)}`);
-          return reject(new Error(`Yosys elaboration failed for ${modName}:\n${msg.slice(-1500)}`));
+          const fbMsg = (tbErr && tbErr.message ? tbErr.message : '').trim();
+          const combined = [msg, fbMsg].filter(Boolean).join('\n\nSlang fallback also failed:\n');
+          if (logger) logger.error(`Elaboration failed for ${modName}: ${combined.slice(-400)}`);
+          return reject(new Error(`Yosys elaboration failed for ${modName}:\n${combined.slice(-1500)}`));
         }
       }
 
@@ -548,7 +616,7 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
       }
 
       try {
-        const graph = buildGraphModel(rawJson, modName, projectRoot, files);
+        const graph = buildGraphModel(rawJson, modName, projectRoot, files, vhdlMode);
         graph.layout = await computeDotLandscapeLayout(graph, yosysPath);
         if (logger) logger.info(`Elaborated RTL ${graph.moduleName} in ${Date.now() - t0}ms (${graph.blocks.length} blocks, ${graph.nets.length} nets)`);
         resolve(graph);
@@ -560,7 +628,7 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
   });
 }
 
-function buildGraphModel(yosysJson, topName, projectRoot, projectFiles) {
+function buildGraphModel(yosysJson, topName, projectRoot, projectFiles, vhdlMode = false) {
   const modules = yosysJson.modules || {};
   const modKeys = Object.keys(modules);
   let actualTopName = topName;
@@ -583,7 +651,14 @@ function buildGraphModel(yosysJson, topName, projectRoot, projectFiles) {
   for (const [mKey, mVal] of Object.entries(modules)) {
     if (mKey === actualTopName) continue;
     const locs = parseSrcAttr(mVal.attributes && mVal.attributes.src, projectRoot);
-    if (locs.length > 0) submodDefSrc[mKey] = locs[0];
+    if (locs.length > 0) {
+      submodDefSrc[mKey] = locs[0];
+    } else if (vhdlMode) {
+      // GHDL exports submodule modules without src attributes and names them
+      // `<entity>_B<architecture>`; resolve the entity declaration instead.
+      const entityDef = findVhdlEntityDefSrc(vhdlEntityNameFromModule(mKey), projectFiles);
+      if (entityDef) submodDefSrc[mKey] = entityDef;
+    }
   }
 
   const bitToNetName = new Map();
@@ -899,6 +974,8 @@ module.exports = {
   collectProjectFiles,
   parseSrcAttr,
   classifyCellSymbol,
+  findVhdlEntityDefSrc,
+  vhdlEntityNameFromModule,
   findInstantiatedDut,
   elaborateModule
 };

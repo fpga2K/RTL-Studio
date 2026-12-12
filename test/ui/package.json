@@ -1,0 +1,12 @@
+{
+  "name": "rtl-studio-ui-tests",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Playwright UI tests for the RTL Studio schematic viewer webview",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}
