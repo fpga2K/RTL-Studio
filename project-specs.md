@@ -79,6 +79,7 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `src/sidebarViews.js` | ~23 KB | Implements 7 sidebar view providers (`ProjectsTreeProvider`, `FilesLibrariesTreeProvider`, `WatchersTreeProvider`, `TasksTreeProvider`, `TestbenchesTreeProvider`, `TestbenchOutputTreeProvider`, `ConfigurationWebviewProvider`) and `verifyToolchainSetup` (checks `yosys`, `slang`, `dot`, `ghdl`, `yosys -m ghdl`, VaporView). |
 | `src/projectManager.js` | ~16 KB | Manages `.rtl-studio.json` workspace configuration: projects, RTL source folders, named HDL libraries (`rtl`, `tb`, `work`, custom), `filelist.f` import/export, persistent `topModule` (`getTopModule`/`setTopModule`), watchers, testbench run results, and `.fst`/`.vcd`/`.ghw` waveform auto-discovery. |
 | `src/vhdlTbRunner.js` | ~15 KB | Structural/testbench schematic fallback for non-synthesizable VHDL testbenches (`elaborateVhdlTestbench`). Parses VHDL component/entity `port map` instantiations, processes (clock gen, stimulus, monitor), and signal nets; attaches `defSrc` to DUTs so double-clicking dives into RTL. |
+| `src/settingsStore.js` | ~5 KB | Single source of truth for locations and parameters. Reads/writes the `settings` block of `.rtl-studio.json` (`toolchain`, `parameters`, `test`), merges partial updates without dropping other entries, and normalizes unknown keys. |
 | `src/toolPaths.js` | ~4 KB | Pure (no `vscode` import) toolchain path resolver shared by the extension and both test suites: `resolveToolPath` / `resolveToolchain` / `toolCandidates` / `buildToolEnv` / `expandHome`. Resolution order is the tool's own `rtlSchematic.*Path` setting, then the sibling of `rtlSchematic.yosysPath`, then well-known install dirs under the home folder, then `PATH`. No machine-specific absolute path appears in any source file. |
 | `src/toolchainInstaller.js` | ~13 KB | Cross-platform OSS CAD Suite path resolution (`~/oss-cad-suite/bin/yosys` default), auto-detection across common install locations, `checkYosysAvailable`, `checkGhdlAvailable`, interactive folder picker, and automated execution of `scripts/install-deps.sh` / `.ps1`. |
 | `src/autoUpdater.js` | ~11 KB | 24h throttled GitHub update checker (`checkForUpdates`). Queries GitHub Releases API for `fpga2K/RTL-Studio` (with `main` branch `package.json` fallback), downloads `.vsix` asset (or builds from source archive via `build_vsix.py`), and installs it into VS Code with a reload prompt. |
@@ -99,8 +100,8 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `scripts/install-deps.sh` | macOS/Linux installer: downloads OSS CAD Suite (arm64/x64), checks/installs `ghdl` (Homebrew/apt fallback if missing), optionally installs `lramseyer.vaporview`. |
 | `scripts/install-deps.ps1` | Windows PowerShell installer: downloads OSS CAD Suite, verifies `yosys`/`slang`/`dot`/`ghdl`, optionally installs VaporView. |
 | `scripts/bump.sh` | Executable release helper: bumps `package.json` (`--patch`/`--minor`/`--major` or explicit version), runs `python3 build_vsix.py`, commits, pushes to `origin/main`, and optionally installs into VS Code (`--install`). |
-| `test/extension.test.js` (~46 KB) | Automated `node:test` suite (18 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
-| `test/ui/` (~65 KB) | Playwright UI suite for the schematic webview (52 browser tests) plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. Resolves toolchain/project locations through `test/testEnv.js`. |
+| `test/extension.test.js` (~48 KB) | Automated `node:test` suite (21 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
+| `test/ui/` (~65 KB) | Playwright UI suite for the schematic webview (52 browser tests) plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. Reads every location and parameter from the settings file named by `RTL_STUDIO_CONFIG` via `test/testEnv.js`. |
 
 ---
 
@@ -164,6 +165,7 @@ When the user triggers **Open Schematic** (editor title bar, CodeLens, context m
    - Default path resolved by `src/toolchainInstaller.js`: `~/oss-cad-suite/bin/yosys` (Windows: `%USERPROFILE%\oss-cad-suite\bin\yosys.exe`).
    - **Local macOS workstation install:** `~/Documents/git_repos/oss-cad-suite` (OSS CAD Suite `2026-12-08`, `darwin-arm64`, Yosys `0.71+218`, slang `12.1.0`, GHDL `7.0.0-dev`, Graphviz `dot`). No path is hardcoded anywhere: the extension reads `rtlSchematic.{yosys,slang,ghdl,dot}Path`, and the test suites read `RTL_STUDIO_YOSYS`, `RTL_STUDIO_SLANG`, `RTL_STUDIO_GHDL`, `RTL_STUDIO_DOT`, `RTL_STUDIO_TOOLCHAIN_BIN`, and `RTL_STUDIO_RTL_PROJECT` (see `test/testEnv.js`).
    - All tool binaries are resolved by `src/toolPaths.js` in this order: the tool's own setting, the sibling of `rtlSchematic.yosysPath`, a well-known install directory under the home folder, then `PATH`. Nothing falls back to a machine-specific absolute path.
+   - **Settings file:** the resolved locations and parameters are mirrored into the `settings` block of `.rtl-studio.json` (written on activation and on every configuration change). Extensions and tests both read that block as the single source of truth.
 2. **VaporView VS Code Extension (`lramseyer.vaporview`):**
    - Declared in `package.json` under `extensionDependencies`. Used to open `.fst`, `.vcd`, and `.ghw` waveform dumps from **Testbenches - Output**.
 3. **Build & Test Tools (dev machine only):**
@@ -225,8 +227,14 @@ Run `scripts/bump.sh` in Terminal after committing and pushing code changes:
 - Minor, major, or explicit version: `bash scripts/bump.sh --minor`, `bash scripts/bump.sh --major`, or `bash scripts/bump.sh 0.9.0 --install`
 
 ### Running the Automated Test Suite
-Run `node --test test/extension.test.js` from the repository root.
-- **Expected result (in normal Terminal with OSS CAD Suite access):** **19/19 passing**, given `RTL_STUDIO_RTL_PROJECT` and one of `RTL_STUDIO_YOSYS` / `RTL_STUDIO_TOOLCHAIN_BIN` are exported (see `test/testEnv.js`). Tests that need an external tool or project fail with a message naming the settings instead of a cryptic tool error.
+Run `node --test test/extension.test.js` from the repository root with the settings file exported:
+
+```bash
+export RTL_STUDIO_CONFIG=/path/to/workspace/.rtl-studio.json
+node --test test/extension.test.js
+```
+
+- **Expected result:** **21/21 passing**. `RTL_STUDIO_CONFIG` is the only input the suite takes: every tool location and file path comes from that file's `settings.toolchain` and `settings.test` blocks (see `test/testEnv.js`). A missing entry fails with a message naming the exact key instead of falling back to a guessed location.
 - **Sandboxed agent shell note:** If an agent's shell sandbox lacks read/exec access to `~/Documents/oss-cad-suite`, the tests that spawn `yosys`/`slang`/`ghdl` fail with `EPERM`, while the pure-JS tests pass. Always verify the full suite in an unsandboxed Terminal when touching `yosysRunner.js`, `slangTbRunner.js`, `vhdlTbRunner.js`, or `hdlDiagnostics.js`.
 
 ### Running the Schematic Viewer UI Tests (Playwright)
@@ -240,7 +248,7 @@ npx playwright test        # 52 UI tests
 node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elaboration
 ```
 
-- Fixture generation resolves the toolchain the same way the Node suite does: export `RTL_STUDIO_TOOLCHAIN_BIN` (or the individual `RTL_STUDIO_*` variables) and `RTL_STUDIO_RTL_PROJECT` first. Nothing is hardcoded.
+- Fixture generation reads the same settings file as the Node suite (`RTL_STUDIO_CONFIG`); nothing is hardcoded, and a missing entry aborts with a message naming the key.
 
 - `test/ui/harness.html` mirrors the production webview DOM and replaces `acquireVsCodeApi()` with a message recorder (`window.__harness`).
 - `test/ui/fixtures/graphs.json` holds schematic graphs produced by the real toolchain (SV RTL, SV testbench via slang AST, VHDL RTL, mixed VHDL hierarchy, VHDL testbench) plus handcrafted edge cases (no Graphviz layout, constants only, empty design, quoted/bracketed identifiers, all gate symbol kinds).

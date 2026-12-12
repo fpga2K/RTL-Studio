@@ -10,15 +10,24 @@ const { execFileSync } = require('child_process');
 
 const EXT_ROOT = path.resolve(__dirname, '..');
 
-// Tool and project locations come from the environment (see test/testEnv.js) so
-// no path is hardcoded for a particular machine.
+// Every location and parameter comes from the single settings file pointed at by
+// RTL_STUDIO_CONFIG (see test/testEnv.js). Nothing is derived or guessed here; the
+// getters throw a message naming the missing entry when the file does not declare it.
 const testEnv = require('./testEnv');
-const RTL_PROJECT = testEnv.PROJECT_ROOT;
-const YOSYS_BIN = testEnv.TOOLCHAIN.yosys;
-const TB_FILE = testEnv.TB_FILE;
-const TOP_FILE = RTL_PROJECT ? path.join(RTL_PROJECT, 'rtl', 'mdp3_mbp_top.sv') : null;
-const PKG_FILE = RTL_PROJECT ? path.join(RTL_PROJECT, 'rtl', 'mdp3_pkg.sv') : null;
-const SBE_FILE = RTL_PROJECT ? path.join(RTL_PROJECT, 'rtl', 'mdp3_sbe_decoder.sv') : null;
+
+/** Values the mock reports as explicitly configured by the user (undefined = unset). */
+const mockConfiguredValues = { yosysPath: undefined };
+/** Lazily resolved project root, declared in the settings file. */
+const projectRoot = { get value() { return testEnv.requireProject(); } };
+
+/** File locations declared in the settings file; accessors throw when one is missing. */
+const F = {
+  get YOSYS_BIN() { return testEnv.tool('yosysPath'); },
+  get TB_FILE() { return testEnv.testFile('testbenchFile'); },
+  get TOP_FILE() { return testEnv.testFile('topFile'); },
+  get PKG_FILE() { return testEnv.testFile('packageFile'); },
+  get SBE_FILE() { return testEnv.testFile('muxFile'); }
+};
 
 // ---------------------------------------------------------------------------
 // Strict VSCode API Mock (enforces real VSCode runtime invariants!)
@@ -193,12 +202,18 @@ function createVscodeHarness() {
       registerDocumentFormattingEditProvider: (s, p) => { providers.formatting = { s, p }; return { dispose() {} }; }
     },
     workspace: {
-      workspaceFolders: [{ uri: { fsPath: RTL_PROJECT } }],
+      workspaceFolders: [{ uri: { fsPath: projectRoot.value } }],
       textDocuments: [],
       getConfiguration: () => ({
-        get: (k, d) => (k === 'yosysPath' ? YOSYS_BIN : d)
+        get: (k, d) => (k === 'yosysPath' ? F.YOSYS_BIN : d),
+        // Reports the values the user actually set, mirroring the real API.
+        inspect: (k) => ({
+          key: k,
+          defaultValue: k === 'yosysPath' ? '' : (k === 'hideClkRstByDefault' ? false : true),
+          globalValue: mockConfiguredValues[k]
+        })
       }),
-      asRelativePath: (p) => path.relative(RTL_PROJECT, p),
+      asRelativePath: (p) => path.relative(projectRoot.value, p),
       openTextDocument: async (uri) => makeTextDocument(uri.fsPath),
       onDidOpenTextDocument: () => ({ dispose() {} }),
       onDidChangeTextDocument: () => ({ dispose() {} }),
@@ -363,14 +378,14 @@ test('package.json, Marketplace icon, language configs, and TextMate grammars ar
 test('Go to Definition & Declaration works for parameters, enums, modules, and interface members', () => {
   testEnv.requireProject();
 
-  const tbDoc = makeTextDocument(TB_FILE);
+  const tbDoc = makeTextDocument(F.TB_FILE);
 
   // CSR_FEED_A_IP on line 206 (0-based 205)
   const csrLineIdx = tbDoc.getText().split(/\r?\n/).findIndex(l => l.includes('CSR_FEED_A_IP'));
   const csrCol = tbDoc.lineAt(csrLineIdx).text.indexOf('CSR_FEED_A_IP') + 2;
   const csrDefs = harness.providers.definition.p.provideDefinition(tbDoc, new Position(csrLineIdx, csrCol));
   assert.ok(csrDefs && csrDefs.length > 0, 'CSR_FEED_A_IP should resolve');
-  assert.equal(csrDefs[0].targetUri.fsPath, PKG_FILE);
+  assert.equal(csrDefs[0].targetUri.fsPath, F.PKG_FILE);
   assert.equal(csrDefs[0].targetSelectionRange.start.line, 198);
 
   // Interface member: if_rx_a.tvalid
@@ -384,13 +399,13 @@ test('Go to Definition & Declaration works for parameters, enums, modules, and i
   const dutLineIdx = tbDoc.getText().split(/\r?\n/).findIndex(l => l.includes('mdp3_mbp_top #('));
   const dutDefs = harness.providers.definition.p.provideDefinition(tbDoc, new Position(dutLineIdx, 8));
   assert.ok(dutDefs && dutDefs.length > 0);
-  assert.equal(dutDefs[0].targetUri.fsPath, TOP_FILE);
+  assert.equal(dutDefs[0].targetUri.fsPath, F.TOP_FILE);
 });
 
 test('Find All References & Hover & Occurrence Highlighting work for CSR_FEED_A_IP', () => {
   testEnv.requireProject();
 
-  const tbDoc = makeTextDocument(TB_FILE);
+  const tbDoc = makeTextDocument(F.TB_FILE);
   const csrLineIdx = tbDoc.getText().split(/\r?\n/).findIndex(l => l.includes('CSR_FEED_A_IP'));
   const csrCol = tbDoc.lineAt(csrLineIdx).text.indexOf('CSR_FEED_A_IP') + 2;
 
@@ -407,7 +422,7 @@ test('Find All References & Hover & Occurrence Highlighting work for CSR_FEED_A_
 test('Document Outline (DocumentSymbol) satisfies strict VSCode range containment on all RTL files', () => {
   testEnv.requireProject();
 
-  for (const file of [PKG_FILE, TOP_FILE, TB_FILE, SBE_FILE]) {
+  for (const file of [F.PKG_FILE, F.TOP_FILE, F.TB_FILE, F.SBE_FILE]) {
     const doc = makeTextDocument(file);
     const syms = harness.providers.documentSymbol.p.provideDocumentSymbols(doc);
     assert.ok(syms.length > 0, `Outline should be non-empty for ${path.basename(file)}`);
@@ -417,8 +432,8 @@ test('Document Outline (DocumentSymbol) satisfies strict VSCode range containmen
 test('Workspace Symbols, Rename Refactoring, Autocomplete, CodeLens, Folding, Formatting work', () => {
   testEnv.requireProject();
 
-  const tbDoc = makeTextDocument(TB_FILE);
-  const topDoc = makeTextDocument(TOP_FILE);
+  const tbDoc = makeTextDocument(F.TB_FILE);
+  const topDoc = makeTextDocument(F.TOP_FILE);
 
   const wsSyms = harness.providers.workspaceSymbol.p.provideWorkspaceSymbols('mdp3_sbe');
   assert.ok(wsSyms.some(s => s.name === 'mdp3_sbe_decoder'));
@@ -506,7 +521,7 @@ test('Schematic Viewer opens Testbench, dives into DUT RTL, and navigates Back/F
   const openDiagram = harness.commands.get('rtlSchematic.openDiagram');
   assert.ok(openDiagram);
 
-  await openDiagram({ fsPath: TB_FILE });
+  await openDiagram({ fsPath: F.TB_FILE });
   const tbMsg = [...harness.webviewMessages].reverse().find(m => m.type === 'renderGraph');
   assert.ok(tbMsg && tbMsg.graph.moduleName === 'tb_mdp3_mbp_top' && tbMsg.graph.isTestbench === true);
   assert.ok(tbMsg.graph.layout && tbMsg.graph.layout.width > tbMsg.graph.layout.height, 'Landscape layout');
@@ -533,7 +548,7 @@ test('Schematic Viewer opens Testbench, dives into DUT RTL, and navigates Back/F
   // Click a block -> reveals source code in editor
   const firstSub = fwdMsg.graph.blocks.find(b => b.isSubmodule);
   await onMsg({ type: 'selectBlock', id: firstSub.id });
-  assert.ok(harness.getLastRevealed() && harness.getLastRevealed().file === TOP_FILE);
+  assert.ok(harness.getLastRevealed() && harness.getLastRevealed().file === F.TOP_FILE);
 });
 
 // ===========================================================================
@@ -604,7 +619,7 @@ test('RTL Studio sidebar registers all views, discovers libraries & testbenches,
 
   // The active project can be switched from the sidebar, so assert against whichever
   // project is currently active rather than a hardcoded one.
-  const cfgPath = path.join(RTL_PROJECT, '.rtl-studio.json');
+  const cfgPath = path.join(projectRoot.value, '.rtl-studio.json');
   const savedCfg = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : { projects: [] };
   const activeName = savedCfg.activeProject || (savedCfg.projects[0] && savedCfg.projects[0].name) || '';
   const activeProj = savedCfg.projects.find(p => p.name === activeName) || savedCfg.projects[0] || null;
@@ -687,8 +702,8 @@ test('MUX static default inputs are connected to VCC, GND, or Constant blocks in
   const { elaborateModule } = require('../src/yosysRunner');
   const graph = await elaborateModule({
     toolchain: testEnv.toolchain,
-    yosysPath: YOSYS_BIN,
-    targetFile: SBE_FILE,
+    yosysPath: F.YOSYS_BIN,
+    targetFile: F.SBE_FILE,
     topModule: 'mdp3_sbe_decoder'
   });
 
@@ -768,7 +783,7 @@ test('Dependency installer scripts are valid and startup prompt handles missing 
   assert.equal(getDefaultYosysPath(), expectedHomeDefault);
   assert.equal(resolveEffectiveYosysPath(''), expectedHomeDefault);
 
-  const suiteRoot = path.dirname(path.dirname(YOSYS_BIN));
+  const suiteRoot = path.dirname(path.dirname(F.YOSYS_BIN));
   const expectedYosys = path.join(suiteRoot, 'bin', 'yosys');
   assert.equal(resolveYosysFromUserSelection(suiteRoot), expectedYosys);
   assert.equal(resolveYosysFromUserSelection(path.join(suiteRoot, 'bin')), expectedYosys);
@@ -905,7 +920,7 @@ test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to str
 
     // 3. Synthesizable VHDL RTL elaborates cleanly via Yosys -m ghdl
     const rtlGraph = await elaborateModule({
-      yosysPath: YOSYS_BIN,
+      yosysPath: F.YOSYS_BIN,
       targetFile: rtlFile
     });
     assert.equal(rtlGraph.moduleName.toLowerCase(), 'my_mux_reg');
@@ -916,7 +931,7 @@ test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to str
 
     // 4. Non-synthesizable VHDL testbench (split .bhv.vhd with wait for) falls back cleanly
     const tbGraph = await elaborateModule({
-      yosysPath: YOSYS_BIN,
+      yosysPath: F.YOSYS_BIN,
       targetFile: tbBhvFile
     });
     assert.equal(tbGraph.moduleName, 'parser_cme_tb');
@@ -935,7 +950,7 @@ test('VHDL submodule drill-down resolves GHDL <entity>_B<arch> module names to e
   testEnv.requireToolchain();
 
   const { elaborateModule, vhdlEntityNameFromModule, findVhdlEntityDefSrc } = require('../src/yosysRunner');
-  const yosys = YOSYS_BIN;
+  const yosys = F.YOSYS_BIN;
   if (!fs.existsSync(yosys)) {
     test.skip(true, 'OSS CAD Suite (yosys) not installed');
     return;
@@ -1064,7 +1079,7 @@ test('VHDL using the legacy Synopsys arithmetic packages elaborates with -fsynop
   testEnv.requireToolchain();
 
   const { elaborateModule } = require('../src/yosysRunner');
-  if (!fs.existsSync(YOSYS_BIN)) {
+  if (!fs.existsSync(F.YOSYS_BIN)) {
     test.skip(true, 'OSS CAD Suite (yosys) not installed');
     return;
   }
@@ -1137,7 +1152,7 @@ test('VHDL using the legacy Synopsys arithmetic packages elaborates with -fsynop
 
     // Without -fsynopsys GHDL refuses these packages; the viewer must still elaborate.
     const graph = await elaborateModule({
-      yosysPath: YOSYS_BIN,
+      yosysPath: F.YOSYS_BIN,
       targetFile: path.join(tmpDir, 'legacy_top_arch.vhd'),
       topModule: 'legacy_top'
     });
@@ -1162,7 +1177,7 @@ test('VHDL lint analyzes project sources with -fsynopsys and attributes diagnost
   assert.ok(src.includes("'-fsynopsys'"), 'ghdl lint should pass -fsynopsys');
   assert.ok(src.includes('collectProjectFiles(absFile)'), 'ghdl lint should analyze the project VHDL sources');
 
-  const mgr = new HdlDiagnosticsManager(() => YOSYS_BIN);
+  const mgr = new HdlDiagnosticsManager(() => F.YOSYS_BIN);
   assert.ok(mgr.collection, 'Diagnostics manager should expose a collection');
 
   // The GHDL invocation used for elaboration carries the same flag
@@ -1214,6 +1229,87 @@ test('toolchain paths resolve from the rtlSchematic.* settings, never a hardcode
       assert.ok(!/\/home\/[a-z]/i.test(body), `${f} should not hardcode a Linux user path`);
     }
   } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// ===========================================================================
+// 13. Single settings file: locations and parameters are stored and captured
+// ===========================================================================
+test('settings file is the single source of truth for locations and parameters', () => {
+  const { RtlProjectManager } = require('../src/projectManager');
+  const settingsStore = require('../src/settingsStore');
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'rtl-settings-'));
+  const cfgPath = path.join(tmp, '.rtl-studio.json');
+  try {
+    // A hand-written file is read back verbatim, including unknown keys.
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      activeProject: 'p',
+      projects: [{ name: 'p', type: 'Generic Project', sourceFolders: [], libraries: [] }],
+      watchers: [],
+      settings: {
+        toolchain: { yosysPath: '/opt/a/yosys', slangPath: '', ghdlPath: '', dotPath: '' },
+        parameters: { enableLinting: false, lintOnOpen: true, showCodeLenses: true, hideClkRstByDefault: true },
+        test: { projectRoot: tmp, testbenchFile: '', topFile: '', packageFile: '', muxFile: '' }
+      }
+    }, null, 2));
+
+    const pm = new RtlProjectManager(tmp);
+    pm.initialize();
+    assert.deepEqual(pm.getSettings().toolchain, { yosysPath: '/opt/a/yosys', slangPath: '', ghdlPath: '', dotPath: '' });
+    assert.equal(pm.getSettings().parameters.enableLinting, false);
+    assert.equal(pm.getSettings().test.projectRoot, tmp);
+
+    // A single key change persists without disturbing the other entries.
+    pm.updateSettings({ ghdlPath: '/opt/a/ghdl' });
+    const after = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    assert.equal(after.settings.toolchain.ghdlPath, '/opt/a/ghdl');
+    assert.equal(after.settings.toolchain.yosysPath, '/opt/a/yosys');
+    assert.equal(after.settings.parameters.enableLinting, false);
+    assert.equal(after.settings.test.projectRoot, tmp);
+
+    // Project-config rewrites must not drop the settings block.
+    pm.save();
+    assert.deepEqual(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).settings, settingsStore.normalizeSettings(after.settings));
+
+    // Unset keys are never written back as empty strings.
+    assert.equal(settingsStore.mergeSettings(after, { dotPath: '/opt/a/dot' }).settings.toolchain.slangPath, '');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('user settings changes are captured into the settings file', () => {
+  const { RtlProjectManager } = require('../src/projectManager');
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'rtl-capture-'));
+  const cfgPath = path.join(tmp, '.rtl-studio.json');
+  const origFolders = harness.mockVscode.workspace.workspaceFolders;
+  try {
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      activeProject: 'cme_rtl',
+      projects: [{ name: 'cme_rtl', type: 'Generic Project', sourceFolders: [], libraries: [] }],
+      watchers: [],
+      settings: { toolchain: { yosysPath: '', slangPath: '', ghdlPath: '', dotPath: '' }, parameters: {} }
+    }, null, 2));
+
+    // Only yosysPath is explicitly configured; the rest stay untouched.
+    mockConfiguredValues.yosysPath = '/opt/cad/yosys';
+    harness.mockVscode.workspace.workspaceFolders = [{ uri: { fsPath: tmp } }];
+    const pm = new RtlProjectManager(tmp);
+    pm.initialize();
+
+    // The real capture routine must not blank entries the file already carries.
+    const { captureSettingsIntoFile } = require('../src/extension');
+    captureSettingsIntoFile(pm);
+
+    const settings = JSON.parse(fs.readFileSync(cfgPath, 'utf8')).settings;
+    assert.equal(settings.toolchain.yosysPath, '/opt/cad/yosys');
+    assert.equal(settings.toolchain.slangPath, '', 'unset settings must not be rewritten');
+    assert.equal(settings.toolchain.dotPath, '');
+    assert.equal(settings.parameters.enableLinting, true, 'defaults are still applied for unset booleans');
+  } finally {
+    mockConfiguredValues.yosysPath = undefined;
+    harness.mockVscode.workspace.workspaceFolders = origFolders;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

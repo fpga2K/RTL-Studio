@@ -355,16 +355,18 @@ class ConfigurationWebviewProvider {
   }
 
   _getCurrentSettings() {
-    const cfg = vscode.workspace.getConfiguration('rtlSchematic');
+    // The settings file is the single source of truth; VS Code configuration is the
+    // input channel that feeds it (captured on activation and on every change).
+    const settings = this.pm.getSettings();
     return {
-      yosysPath: resolveEffectiveYosysPath(cfg.get('yosysPath', '')),
-      slangPath: cfg.get('slangPath', ''),
-      ghdlPath: cfg.get('ghdlPath', ''),
-      dotPath: cfg.get('dotPath', ''),
-      enableLinting: cfg.get('enableLinting', true),
-      lintOnOpen: cfg.get('lintOnOpen', true),
-      showCodeLenses: cfg.get('showCodeLenses', true),
-      hideClkRstByDefault: cfg.get('hideClkRstByDefault', false)
+      yosysPath: resolveEffectiveYosysPath(settings.toolchain.yosysPath),
+      slangPath: settings.toolchain.slangPath,
+      ghdlPath: settings.toolchain.ghdlPath,
+      dotPath: settings.toolchain.dotPath,
+      enableLinting: settings.parameters.enableLinting,
+      lintOnOpen: settings.parameters.lintOnOpen,
+      showCodeLenses: settings.parameters.showCodeLenses,
+      hideClkRstByDefault: settings.parameters.hideClkRstByDefault
     };
   }
 
@@ -391,6 +393,8 @@ class ConfigurationWebviewProvider {
         if (typeof cfg.update === 'function') {
           await cfg.update(msg.key, msg.value, vscode.ConfigurationTarget.Workspace);
         }
+        // Mirror the change into the settings file so it stays the single source of truth.
+        this.pm.updateSettings({ [msg.key]: msg.value });
         this.refresh();
       } else if (msg.type === 'verifySetup') {
         const results = await verifyToolchainSetup();

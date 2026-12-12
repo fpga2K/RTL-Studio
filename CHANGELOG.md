@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.10 — Single Settings File for Locations and Parameters
+- **Settings File (`src/settingsStore.js`):** The `settings` block of `.rtl-studio.json` is now the single source of truth for every location and parameter — `toolchain` (tool paths), `parameters` (product parameters), and `test` (files the automated suites exercise). Unset entries are left out rather than written back as empty strings.
+- **Change Capture:** The extension writes the settings file on activation and on every `onDidChangeConfiguration`, and the settings panel persists each change through `projectManager.updateSettings()`. Only keys the user actually set are written (via `inspect`, not `get`), so unset values are never clobbered.
+- **Test Suite Config:** Both suites now read everything from the one file named by `RTL_STUDIO_CONFIG`. The `RTL_STUDIO_YOSYS`/`_SLANG`/`_GHDL`/`_DOT`/`_TOOLCHAIN_BIN`/`_RTL_PROJECT`/`_TB_FILE` variables and all candidate-list fallbacks are gone; a missing entry fails with a message naming the exact key.
+- **Tests:** Added coverage for the settings-file round trip (single-key update preserves the rest, project rewrites keep the settings block) and for capture (only explicitly configured keys are written). Node suite is now 21/21; Playwright suite unchanged at 52/52.
+
 ## 0.8.9 — Settings-Driven Toolchain Paths (No Hardcoded Paths)
 - **New Settings:** `rtlSchematic.slangPath`, `rtlSchematic.ghdlPath`, and `rtlSchematic.dotPath` let you point each tool at an explicit binary. They appear in the Settings UI and in the **Extension Settings & Configuration** panel. Empty values keep the previous behaviour: the tool is found next to `rtlSchematic.yosysPath`, in a well-known OSS CAD Suite location, or on `PATH`.
 - **Shared Resolver (`src/toolPaths.js`):** A single pure module now resolves every toolchain path (`resolveToolPath`, `resolveToolchain`, `toolCandidates`, `buildToolEnv`, `expandHome`) and expands a leading `~` in configured paths. `hdlDiagnostics.js`, `slangTbRunner.js`, `yosysRunner.js`, `sidebarViews.js`, and `extension.js` all resolve through it instead of duplicating sibling/PATH heuristics.

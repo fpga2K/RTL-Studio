@@ -84,6 +84,7 @@ In the **Extension Settings & Configuration** panel, you can adjust settings inl
 - **Lint on File Open (`rtlSchematic.lintOnOpen`):** Automatically lint HDL files when opened (in addition to on save).
 - **Show Code Lenses (`rtlSchematic.showCodeLenses`):** Toggle inline `Open Schematic` and reference-count links above modules, interfaces, and entities.
 - **Hide clk/rst by Default (`rtlSchematic.hideClkRstByDefault`):** Start schematics with clock and reset nets hidden.
+- **Settings file:** Every change above is written to the `settings` block of `.rtl-studio.json` in your workspace root, which acts as the single source of truth for locations and parameters.
 - **Export Settings / Load Settings:** Save or restore your combined project and extension settings as a portable JSON file.
 - **Open Global Settings Menu:** Jump directly to VS Code's full Settings UI filtered to `rtlSchematic`.
 

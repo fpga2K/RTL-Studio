@@ -13,6 +13,7 @@ const { RtlProjectManager } = require('./projectManager');
 const { RtlStudioLogger } = require('./logger');
 const { promptToolchainSetupIfNeeded, resolveEffectiveYosysPath } = require('./toolchainInstaller');
 const toolPaths = require('./toolPaths');
+const settingsStore = require('./settingsStore');
 const { checkForUpdates } = require('./autoUpdater');
 const {
   ProjectsTreeProvider,
@@ -46,6 +47,36 @@ function getToolchain() {
 
 function getYosysPath() {
   return getToolchain().yosys;
+}
+
+/**
+ * Mirror the current `rtlSchematic.*` configuration into the workspace settings file
+ * so the file is always the single source of truth for locations and parameters.
+ * Only keys the user actually changed are written.
+ */
+function readConfiguredValue(cfg, key) {
+  // Only capture keys the user actually set: `get()` would hand back the declared
+  // default and blank out entries the settings file already carries.
+  if (typeof cfg.inspect !== 'function') return undefined;
+  const info = cfg.inspect(key);
+  if (!info) return undefined;
+  const value = info.workspaceFolderValue !== undefined
+    ? info.workspaceFolderValue
+    : info.workspaceValue !== undefined
+      ? info.workspaceValue
+      : info.globalValue;
+  return typeof value === 'string' || typeof value === 'boolean' ? value : undefined;
+}
+
+function captureSettingsIntoFile(projectManager) {
+  if (!projectManager || typeof projectManager.updateSettings !== 'function') return;
+  const cfg = vscode.workspace.getConfiguration(settingsStore.SETTINGS_SECTION);
+  const patch = {};
+  for (const key of [...settingsStore.TOOL_KEYS, ...settingsStore.PARAM_BOOL_KEYS]) {
+    const value = readConfiguredValue(cfg, key);
+    if (value !== undefined) patch[key] = value;
+  }
+  if (Object.keys(patch).length > 0) projectManager.updateSettings(patch);
 }
 
 function ensureDecoration() {
@@ -507,6 +538,7 @@ function activate(context) {
     : '';
   const projectManager = new RtlProjectManager(primaryRoot);
   projectManager.initialize();
+  captureSettingsIntoFile(projectManager);
 
   const outputChannel = typeof vscode.window.createOutputChannel === 'function'
     ? vscode.window.createOutputChannel('RTL Studio')
@@ -566,6 +598,15 @@ function activate(context) {
       diagManager.scheduleLint(doc, 400, { isOpenEvent: true });
     }
   });
+  // Capture every user settings change into the settings file (single source of truth).
+  if (typeof vscode.workspace.onDidChangeConfiguration === 'function') {
+    const configSub = vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e && e.affectsConfiguration && !e.affectsConfiguration(settingsStore.SETTINGS_SECTION)) return;
+      captureSettingsIntoFile(projectManager);
+    });
+    context.subscriptions.push(configSub);
+  }
+
   const onChangeSub = vscode.workspace.onDidChangeTextDocument((e) => {
     const doc = e.document;
     if (doc.uri.scheme === 'file' && isHdlFile(doc.uri.fsPath)) {
@@ -1053,4 +1094,4 @@ function deactivate() {
   }
 }
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, captureSettingsIntoFile, readConfiguredValue };

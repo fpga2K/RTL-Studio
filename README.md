@@ -87,6 +87,42 @@ Configure RTL Studio via **Settings (`Cmd+,`) → Extensions → RTL Studio & Sc
 | `rtlSchematic.showCodeLenses` | `true` | Show `Open Schematic` and reference-count Code Lenses above `module`, `entity`, and `interface` declarations. |
 | `rtlSchematic.hideClkRstByDefault` | `false` | Hide clock and reset nets by default when opening a schematic. |
 
+### Settings File (single source of truth)
+
+Every location and parameter above is mirrored into the `settings` block of the workspace
+`.rtl-studio.json`, which the extension writes on activation and on every configuration
+change. The file is the authoritative record of your configuration:
+
+```json
+{
+  "settings": {
+    "toolchain": {
+      "yosysPath": "/path/to/oss-cad-suite/bin/yosys",
+      "slangPath": "",
+      "ghdlPath": "",
+      "dotPath": ""
+    },
+    "parameters": {
+      "enableLinting": true,
+      "lintOnOpen": true,
+      "showCodeLenses": true,
+      "hideClkRstByDefault": false
+    },
+    "test": {
+      "projectRoot": "",
+      "testbenchFile": "",
+      "topFile": "",
+      "packageFile": "",
+      "muxFile": ""
+    }
+  }
+}
+```
+
+`toolchain` holds tool locations, `parameters` holds the product parameters, and `test`
+declares the files the automated test suites exercise. Entries the user never set are left
+out rather than written back as empty strings.
+
 ---
 
 ## Quick Start

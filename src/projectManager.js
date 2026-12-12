@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { isHdlFile, isVhdlFile } = require('./hdlIndex');
+const settingsStore = require('./settingsStore');
 
 const CONFIG_FILENAME = '.rtl-studio.json';
 
@@ -65,6 +66,7 @@ class RtlProjectManager {
     this.activeProjectName = '';
     this.watchers = []; // [{ path, kind: 'folder' | 'filelist' }]
     this.tbResults = []; // [{ name, file, passed, durationMs, errors, warnings, timestamp, log }]
+    this._settings = settingsStore.emptySettings();
     this._listeners = [];
   }
 
@@ -92,6 +94,8 @@ class RtlProjectManager {
     if (cfgPath && fs.existsSync(cfgPath)) {
       try {
         const data = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        // The settings block is authoritative even when no project has been configured yet.
+        this._settings = settingsStore.normalizeSettings(data.settings);
         if (Array.isArray(data.projects) && data.projects.length > 0) {
           this.projects = data.projects;
           this.activeProjectName = data.activeProject || data.projects[0].name;
@@ -168,13 +172,38 @@ class RtlProjectManager {
     const cfgPath = this.getConfigPath();
     if (!cfgPath) return;
     try {
+      // Preserve the settings block: it is the single source of truth for
+      // tool locations and parameters, and must survive project-config rewrites.
+      const existing = settingsStore.readSettingsFile(cfgPath);
       const payload = {
+        ...(existing && typeof existing === 'object' ? existing : {}),
         activeProject: this.activeProjectName,
         projects: this.projects,
-        watchers: this.watchers
+        watchers: this.watchers,
+        settings: this.getSettings()
       };
       fs.writeFileSync(cfgPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
     } catch (_) {}
+  }
+
+  /** Current settings, read from the config file so there is one source of truth. */
+  getSettings() {
+    const fromPath = settingsStore.readSettings(this.getConfigPath());
+    return fromPath || this._settings;
+  }
+
+  /**
+   * Persist a partial settings update into the config file.
+   * @param {Record<string, any>} patch Keys without the settings-section prefix.
+   */
+  updateSettings(patch) {
+    const cfgPath = this.getConfigPath();
+    if (!cfgPath) return this._settings;
+    const existing = settingsStore.readSettingsFile(cfgPath);
+    const merged = settingsStore.mergeSettings(existing, patch);
+    this._settings = settingsStore.normalizeSettings(merged.settings);
+    settingsStore.writeSettingsFile(cfgPath, merged);
+    return this._settings;
   }
 
   getActiveProject() {
@@ -528,6 +557,7 @@ class RtlProjectManager {
 module.exports = {
   RtlProjectManager,
   CONFIG_FILENAME,
+  settingsStore,
   toPosixRel,
   resolveFromRoot
 };

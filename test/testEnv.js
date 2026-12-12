@@ -1,105 +1,136 @@
 'use strict';
 
 /**
- * Environment-driven locations for the test suites.
+ * Single source of truth for the test suites.
  *
- * The tests run outside the VS Code extension host, so `rtlSchematic.*` settings
- * are not reachable. The same names are used here as environment variables, which
- * keeps one convention for both the extension (settings UI / Settings editor) and
- * the CLI suites (env vars). Nothing is hardcoded to a particular machine.
+ * The suites make no assumptions about where anything lives. Everything they need —
+ * tool locations and parameters — is read from the same settings file the extension
+ * writes (`.rtl-studio.json`, `settings` block). The only thing this module is told is
+ * where that file is, via `RTL_STUDIO_CONFIG`.
  *
- *   RTL_STUDIO_YOSYS         path to the yosys binary
- *   RTL_STUDIO_SLANG         path to the slang binary
- *   RTL_STUDIO_GHDL          path to the ghdl binary
- *   RTL_STUDIO_DOT           path to the graphviz dot binary
- *   RTL_STUDIO_TOOLCHAIN_BIN directory containing the tools (shared bin dir)
- *   RTL_STUDIO_RTL_PROJECT   root of the SystemVerilog project under test
- *   RTL_STUDIO_TB_FILE       testbench source used for the testbench-schematic cases
+ *   export RTL_STUDIO_CONFIG=/path/to/workspace/.rtl-studio.json
  *
- * Any value that is not set falls back to the same resolution the extension uses
- * (shared bin directory -> well-known OSS CAD Suite installs -> PATH).
+ * with a file like:
+ *   {
+ *     "settings": {
+ *       "toolchain": {
+ *         "yosysPath": "/path/to/oss-cad-suite/bin/yosys",
+ *         "slangPath": "/path/to/oss-cad-suite/bin/slang",
+ *         "ghdlPath":  "/path/to/oss-cad-suite/bin/ghdl",
+ *         "dotPath":   "/path/to/oss-cad-suite/bin/dot"
+ *       },
+ *       "parameters": {
+ *         "enableLinting": true, "lintOnOpen": true,
+ *         "showCodeLenses": true, "hideClkRstByDefault": false
+ *       },
+ *       "test": {
+ *         "projectRoot": "/path/to/rtl-project",
+ *         "testbenchFile": "/path/to/rtl-project/tb/tb_mdp3_mbp_top.sv",
+ *         "topFile": "/path/to/rtl-project/rtl/mdp3_mbp_top.sv",
+ *         "packageFile": "/path/to/rtl-project/rtl/mdp3_pkg.sv",
+ *         "muxFile": "/path/to/rtl-project/rtl/mdp3_sbe_decoder.sv"
+ *       }
+ *     }
+ *   }
  */
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const toolPaths = require('../src/toolPaths');
+const settingsStore = require('../src/settingsStore');
 
-const env = process.env;
+const CONFIG_PATH = (process.env.RTL_STUDIO_CONFIG || '').trim();
 
-/** Directory shared by all tools, when the caller set one explicitly. */
-const explicitBinDir = env.RTL_STUDIO_TOOLCHAIN_BIN && env.RTL_STUDIO_TOOLCHAIN_BIN.trim()
-  ? path.resolve(toolPaths.expandHome(env.RTL_STUDIO_TOOLCHAIN_BIN))
-  : '';
+let cached = null;
 
-/** Resolve one tool, preferring its dedicated variable, then the shared bin dir. */
-function resolveTool(tool, envKey) {
-  const fromEnv = env[envKey] && env[envKey].trim() ? toolPaths.expandHome(env[envKey]) : '';
-  if (fromEnv) return fromEnv;
-  const fromBinDir = explicitBinDir ? path.join(explicitBinDir, toolPaths.exeName(tool)) : '';
-  return toolPaths.resolveToolPath(tool, fromBinDir, fromBinDir ? path.join(explicitBinDir, toolPaths.exeName('yosys')) : '');
+/** Read and cache the settings block, or fail with a message naming the file. */
+function loadSettings() {
+  if (cached) return cached;
+  if (!CONFIG_PATH) {
+    throw new Error(
+      'RTL_STUDIO_CONFIG is not set. Point it at the RTL Studio settings file that '
+      + 'describes the toolchain and project under test, e.g. '
+      + 'export RTL_STUDIO_CONFIG=/path/to/workspace/.rtl-studio.json'
+    );
+  }
+  const doc = settingsStore.readSettingsFile(CONFIG_PATH);
+  if (!doc) {
+    throw new Error(`Settings file not found or unreadable: ${CONFIG_PATH}`);
+  }
+  if (!doc.settings || typeof doc.settings !== 'object') {
+    throw new Error(`Settings file ${CONFIG_PATH} has no "settings" block.`);
+  }
+  cached = settingsStore.normalizeSettings(doc.settings);
+  return cached;
 }
 
-const TOOLCHAIN = {
-  yosys: resolveTool('yosys', 'RTL_STUDIO_YOSYS'),
-  slang: resolveTool('slang', 'RTL_STUDIO_SLANG'),
-  ghdl: resolveTool('ghdl', 'RTL_STUDIO_GHDL'),
-  dot: resolveTool('dot', 'RTL_STUDIO_DOT')
-};
-
-/** Root of the RTL project under test; tests that need it skip when absent. */
-function resolveProjectRoot() {
-  const fromEnv = env.RTL_STUDIO_RTL_PROJECT && env.RTL_STUDIO_RTL_PROJECT.trim()
-    ? path.resolve(toolPaths.expandHome(env.RTL_STUDIO_RTL_PROJECT))
-    : '';
-  return fromEnv && fs.existsSync(fromEnv) ? fromEnv : null;
+/** True when a value points at an existing file on disk. */
+function isFile(value) {
+  return typeof value === 'string' && value.trim() !== '' && fs.existsSync(value);
 }
 
-/** Testbench source path, defaulting to a conventional name inside the project root. */
-function resolveTbFile(projectRoot) {
-  const fromEnv = env.RTL_STUDIO_TB_FILE && env.RTL_STUDIO_TB_FILE.trim()
-    ? path.resolve(toolPaths.expandHome(env.RTL_STUDIO_TB_FILE))
-    : '';
-  if (fromEnv) return fromEnv;
-  return projectRoot ? path.join(projectRoot, 'tb', 'tb_mdp3_mbp_top.sv') : null;
+/**
+ * Resolve one tool location from the settings file. Throws when the file does not
+ * declare it, so no caller can silently fall back to a guessed location.
+ */
+function tool(name) {
+  const value = (loadSettings().toolchain[name] || '').trim();
+  if (!value) {
+    throw new Error(`"${name}" is not set in ${CONFIG_PATH} (settings.toolchain.${name}).`);
+  }
+  return value;
 }
 
-/** True when a resolved tool path is a concrete file rather than a bare command name. */
-const PROJECT_ROOT = resolveProjectRoot();
-const TB_FILE = resolveTbFile(PROJECT_ROOT);
-
-function isAvailable(bin) {
-  return Boolean(bin) && path.isAbsolute(bin) && fs.existsSync(bin);
+/** Read one product parameter from the settings file. */
+function parameter(name) {
+  const settings = loadSettings();
+  if (!(name in settings.parameters)) {
+    throw new Error(`"${name}" is not a known parameter in ${CONFIG_PATH}.`);
+  }
+  return settings.parameters[name];
 }
 
-function describeEnv() {
-  return [
-    'RTL_STUDIO_YOSYS=/path/to/oss-cad-suite/bin/yosys',
-    'RTL_STUDIO_TOOLCHAIN_BIN=/path/to/oss-cad-suite/bin',
-    'RTL_STUDIO_RTL_PROJECT=/path/to/rtl-project'
-  ].join('\n  ');
+/** Read one test file declaration from the settings file. */
+function testFile(name) {
+  const settings = loadSettings();
+  if (!(name in settings.test)) {
+    throw new Error(`"${name}" is not a known test entry in ${CONFIG_PATH}.`);
+  }
+  return settings.test[name];
 }
 
-/** Throw a descriptive error when the toolchain under test is not configured. */
+/** Fail unless the settings file declares all four tool locations. */
 function requireToolchain() {
-  if (isAvailable(TOOLCHAIN.yosys)) return TOOLCHAIN;
-  throw new Error(`No yosys binary configured. Set one of:\n  ${describeEnv()}`);
+  const settings = loadSettings();
+  const missing = settingsStore.TOOL_KEYS.filter(k => !(settings.toolchain[k] || '').trim());
+  if (missing.length) {
+    throw new Error(
+      `Missing toolchain entries in ${CONFIG_PATH}: ${missing.map(k => `settings.toolchain.${k}`).join(', ')}.`
+    );
+  }
+  return settings.toolchain;
 }
 
-/** Throw a descriptive error when the RTL project under test is not configured. */
+/** Fail unless the settings file declares a project root that exists. */
 function requireProject() {
-  if (PROJECT_ROOT) return PROJECT_ROOT;
-  throw new Error(`No RTL project configured. Set one of:\n  ${describeEnv()}`);
+  const value = (testFile('projectRoot') || '').trim();
+  if (!value || !fs.existsSync(value)) {
+    throw new Error(`settings.test.projectRoot in ${CONFIG_PATH} does not point at an existing directory.`);
+  }
+  return value;
 }
 
 module.exports = {
-  TOOLCHAIN,
+  CONFIG_PATH,
+  /** Tool locations plus the shared bin directory, in the shape `elaborateModule` expects. */
+  get toolchain() {
+    const tc = requireToolchain();
+    const binDir = path.dirname(tc.yosysPath);
+    return { ...tc, binDir: fs.existsSync(binDir) ? binDir : '' };
+  },
+  tool,
+  parameter,
+  testFile,
   requireToolchain,
   requireProject,
-  PROJECT_ROOT,
-  TB_FILE,
-  isAvailable,
-  /** Copy of the resolved toolchain for the extension's `elaborateModule({ toolchain })`. */
-  toolchain: { ...TOOLCHAIN, binDir: explicitBinDir || toolPaths.binDirOf(TOOLCHAIN.yosys) },
-  home: os.homedir()
+  isFile
 };

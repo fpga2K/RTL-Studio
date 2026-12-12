@@ -20,11 +20,13 @@ const { elaborateModule } = require(path.join(REPO, 'src', 'yosysRunner.js'));
 const { elaborateTestbenchWithSlang } = require(path.join(REPO, 'src', 'slangTbRunner.js'));
 const OUT_DIR = path.join(__dirname, 'fixtures');
 
-// Tool and project locations come from the environment (see ../testEnv.js) so no
-// path is hardcoded for a particular machine.
+// Every location comes from the single settings file named by RTL_STUDIO_CONFIG
+// (see ../testEnv.js); nothing is hardcoded or guessed.
 const testEnv = require(path.join(REPO, 'test', 'testEnv.js'));
-const YOSYS = testEnv.TOOLCHAIN.yosys;
-const COMPANION_TB = testEnv.TB_FILE;
+const YOSYS = () => testEnv.tool('yosysPath');
+const COMPANION_TB = () => {
+  try { return testEnv.testFile('testbenchFile'); } catch (_) { return ''; }
+};
 
 const files = {
   'pkg.sv': `package arith_pkg;
@@ -471,7 +473,7 @@ async function elaborate(root, targetName, topModule, extra = {}) {
       raw: () => {}
     }
     : undefined;
-  return elaborateModule({ yosysPath: YOSYS, targetFile, topModule, toolchain: testEnv.toolchain, ...extra, logger });
+  return elaborateModule({ yosysPath: YOSYS(), targetFile, topModule, toolchain: testEnv.toolchain, ...extra, logger });
 }
 
 function relativize(value, tempRoot) {
@@ -504,8 +506,15 @@ function stripAbsolutePaths(graph, tempRoot) {
 
 function main() {
   return (async () => {
-  if (!fs.existsSync(YOSYS)) {
-    console.error(`Yosys not found at ${YOSYS}; set RTL_STUDIO_YOSYS to your yosys binary.`);
+  let yosys = '';
+  try {
+    yosys = YOSYS();
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+  if (!fs.existsSync(yosys)) {
+    console.error(`yosysPath points at a missing binary: ${yosys}`);
     process.exit(1);
   }
 
@@ -524,18 +533,18 @@ function main() {
     // Behavioral testbenches go through the slang AST path. Prefer the companion
     // test workspace (real slang-AST output with Graphviz layout) when present.
     let svTbGraph = null;
-    if (fs.existsSync(COMPANION_TB)) {
+    if (COMPANION_TB() && fs.existsSync(COMPANION_TB())) {
       svTbGraph = await elaborateModule({
-        yosysPath: YOSYS,
+        yosysPath: YOSYS(),
         toolchain: testEnv.toolchain,
-        targetFile: COMPANION_TB,
+        targetFile: COMPANION_TB(),
         topModule: 'tb_mdp3_mbp_top'
       });
     }
     if (!svTbGraph) {
       const svTbFileList = Object.keys(svTbFiles).map(n => path.join(svTbRoot, n));
       svTbGraph = await elaborateTestbenchWithSlang({
-        slangPath: testEnv.TOOLCHAIN.slang,
+        slangPath: testEnv.tool('slangPath'),
         yosysPath: YOSYS,
         targetFile: path.join(svTbRoot, 'tb_top.sv'),
         topModule: 'tb_top',
@@ -543,7 +552,7 @@ function main() {
         projectRoot: svTbRoot
       });
     }
-    out.tbSv = stripAbsolutePaths(svTbGraph, path.dirname(COMPANION_TB));
+    out.tbSv = stripAbsolutePaths(svTbGraph, path.dirname(COMPANION_TB()));
 
     // --- VHDL ---------------------------------------------------------------
     const vhdlRoot = path.join(tmpRoot, 'vhdl');
