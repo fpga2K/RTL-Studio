@@ -100,9 +100,10 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `scripts/install-deps.sh` | macOS/Linux installer: downloads OSS CAD Suite (arm64/x64), checks/installs `ghdl` (Homebrew/apt fallback if missing), optionally installs `lramseyer.vaporview`. |
 | `scripts/install-deps.ps1` | Windows PowerShell installer: downloads OSS CAD Suite, verifies `yosys`/`slang`/`dot`/`ghdl`, optionally installs VaporView. |
 | `scripts/bump.sh` | Executable release helper: bumps `package.json` (`--patch`/`--minor`/`--major` or explicit version), runs `python3 build_vsix.py`, commits, pushes to `origin/main`, and optionally installs into VS Code (`--install`). |
-| `test/extension.test.js` (~48 KB) | Automated `node:test` suite (21 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
+| `test/extension.test.js` (~49 KB) | Automated `node:test` suite (23 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
 | `test/rtl-studio.test.example.json` | Checked-in template of the settings file (`toolchain`, `parameters`, `test`), kept in sync with `settingsStore` by a test. |
-| `test/ui/` (~65 KB) | Playwright UI suite for the schematic webview (52 browser tests) plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. Reads every location and parameter from the settings file named by `RTL_STUDIO_CONFIG` via `test/testEnv.js`. |
+| `test/ui/` (~90 KB) | Four Playwright suites (90 browser tests) over the schematic webview: `schematic-viewer.spec.js` (52 core viewer tests), `mdp3-project.spec.js` (self-test over the declared SystemVerilog design files), `vhdl-example.spec.js` and `verilog-example.spec.js` (language examples), plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `viewer-helpers.js` (shared interaction primitives), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. Reads every location and parameter from the settings file named by `RTL_STUDIO_CONFIG` via `test/testEnv.js`. |
+| `test/fixtures/vhdl/`, `test/fixtures/verilog/` | Checked-in example designs for the language suites: four VHDL-2008 files (package, two submodules, top level) and three Verilog-2001 files (parameterised adder, synchroniser, top level). |
 
 ---
 
@@ -238,7 +239,7 @@ node --test test/extension.test.js
 `test/rtl-studio.test.example.json` is a checked-in template of that file. Copy it, fill in
 the absolute paths, and point `RTL_STUDIO_CONFIG` at the copy.
 
-- **Expected result:** **21/21 passing**. `RTL_STUDIO_CONFIG` is the only input the suite takes: every tool location and file path comes from that file's `settings.toolchain` and `settings.test` blocks (see `test/testEnv.js`). A missing entry fails with a message naming the exact key instead of falling back to a guessed location.
+- **Expected result:** **23/23 passing**. `RTL_STUDIO_CONFIG` is the only input the suite takes: every tool location and file path comes from that file's `settings.toolchain` and `settings.test` blocks (see `test/testEnv.js`). A missing entry fails with a message naming the exact key instead of falling back to a guessed location.
 - **Sandboxed agent shell note:** If an agent's shell sandbox lacks read/exec access to `~/Documents/oss-cad-suite`, the tests that spawn `yosys`/`slang`/`ghdl` fail with `EPERM`, while the pure-JS tests pass. Always verify the full suite in an unsandboxed Terminal when touching `yosysRunner.js`, `slangTbRunner.js`, `vhdlTbRunner.js`, or `hdlDiagnostics.js`.
 
 ### Running the Schematic Viewer UI Tests (Playwright)
@@ -248,11 +249,12 @@ The webview (`media/webview.js`) is tested in a real Chromium browser:
 cd test/ui
 npm install                 # installs @playwright/test (test-only; runtime deps stay zero)
 npx playwright install chromium
-npx playwright test        # 52 UI tests
+npx playwright test        # 90 UI tests across four suites
 node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elaboration
 ```
 
 - Fixture generation reads the same settings file as the Node suite (`RTL_STUDIO_CONFIG`); nothing is hardcoded, and a missing entry aborts with a message naming the key.
+- `settings.test.designFiles` lists the project files the self-test suite elaborates (each entry must be a file in `settings.test.projectRoot`). Elaboration runs through the same `elaborateModule()` path the extension uses, so the fixtures stay honest.
 
 - `test/ui/harness.html` mirrors the production webview DOM and replaces `acquireVsCodeApi()` with a message recorder (`window.__harness`).
 - `test/ui/fixtures/graphs.json` holds schematic graphs produced by the real toolchain (SV RTL, SV testbench via slang AST, VHDL RTL, mixed VHDL hierarchy, VHDL testbench) plus handcrafted edge cases (no Graphviz layout, constants only, empty design, quoted/bracketed identifiers, all gate symbol kinds).

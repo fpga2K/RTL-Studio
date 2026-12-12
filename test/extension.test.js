@@ -1327,7 +1327,7 @@ test('the settings-file template stays in sync with the settings schema', () => 
   const expected = {
     toolchain: [...settingsStore.TOOL_KEYS],
     parameters: [...settingsStore.PARAM_BOOL_KEYS],
-    test: [...settingsStore.TEST_KEYS]
+    test: [...settingsStore.TEST_KEYS, ...settingsStore.TEST_LIST_KEYS]
   };
   for (const [block, keys] of Object.entries(expected)) {
     assert.ok(settings[block] && typeof settings[block] === 'object', `template needs a "${block}" block`);
@@ -1336,4 +1336,53 @@ test('the settings-file template stays in sync with the settings schema', () => 
 
   // Normalizing the template must be a no-op, so the example is always usable.
   assert.deepEqual(settingsStore.normalizeSettings(settings), settings);
+});
+
+test('SystemVerilog lint reports diagnostics and passes only supported slang flags', async () => {
+  testEnv.requireToolchain();
+
+  const { HdlDiagnosticsManager } = require('../src/hdlDiagnostics');
+  const tmp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'rtl-sv-lint-'));
+  try {
+    const badFile = path.join(tmp, 'bad.sv');
+    fs.writeFileSync(badFile, [
+      'module bad_mod (',
+      '  input wire a,',
+      '  output wire y',
+      ');',
+      '  assign y = a & b;  // b is undeclared',
+      'endmodule',
+      ''
+    ].join('\n'));
+
+    const recorded = new Map();
+    const commands = [];
+    let signalEnd;
+    const finished = new Promise((resolve) => { signalEnd = resolve; });
+
+    const mgr = new HdlDiagnosticsManager(() => F.YOSYS_BIN, {
+      onEnd: () => signalEnd(),
+      logger: { cmd: (bin, args) => commands.push({ bin, args }), info: () => {}, warn: () => {}, error: () => {}, raw: () => {} }
+    });
+    // Record against a local map instead of the shared harness collection.
+    mgr.collection = { set: (uri, diags) => recorded.set(uri.fsPath, diags), clear: () => {}, dispose: () => {} };
+
+    mgr.lintFile(badFile);
+    await finished;
+
+    // slang has no --no-color flag; passing it makes slang exit before parsing,
+    // which silently suppressed every diagnostic.
+    const slangCmd = commands.find(c => c.args.some(a => String(a).endsWith('.sv')));
+    assert.ok(slangCmd, 'slang should be invoked with the source files');
+    assert.ok(!slangCmd.args.includes('--no-color'), 'slang does not support --no-color');
+
+    const diags = recorded.get(path.resolve(badFile)) || [];
+    assert.ok(diags.length > 0, `expected diagnostics, got: ${JSON.stringify([...recorded.keys()])}`);
+    assert.ok(
+      diags.some(d => /undeclared identifier/i.test(d.message)),
+      `expected an undeclared-identifier diagnostic, got: ${diags.map(d => d.message).join(' | ')}`
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

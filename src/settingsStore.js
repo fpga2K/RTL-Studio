@@ -15,7 +15,8 @@
  *     "parameters": { "enableLinting": true, "lintOnOpen": true,
  *                     "showCodeLenses": true, "hideClkRstByDefault": false },
  *     "test":       { "projectRoot": "", "testbenchFile": "", "topFile": "",
- *                     "packageFile": "", "muxFile": "" }
+ *                     "packageFile": "", "muxFile": "",
+ *                     "designFiles": ["", ""] }
  *   }
  * }
  */
@@ -32,6 +33,9 @@ const PARAM_BOOL_KEYS = ['enableLinting', 'lintOnOpen', 'showCodeLenses', 'hideC
 
 /** File declarations the automated test suites read; empty means "not declared". */
 const TEST_KEYS = ['projectRoot', 'testbenchFile', 'topFile', 'packageFile', 'muxFile'];
+
+/** List-valued test declarations (each entry is a path string). */
+const TEST_LIST_KEYS = ['designFiles'];
 
 /** Defaults used only to type a value the user never set; never a tool location. */
 const DEFAULT_PARAMETERS = {
@@ -54,7 +58,10 @@ function emptySettings() {
   return {
     toolchain: Object.fromEntries(TOOL_KEYS.map(k => [k, ''])),
     parameters: { ...DEFAULT_PARAMETERS },
-    test: Object.fromEntries(TEST_KEYS.map(k => [k, '']))
+    test: {
+      ...Object.fromEntries(TEST_KEYS.map(k => [k, ''])),
+      ...Object.fromEntries(TEST_LIST_KEYS.map(k => [k, []]))
+    }
   };
 }
 
@@ -95,6 +102,10 @@ function normalizeSettings(raw) {
     const value = testRaw[key];
     out.test[key] = typeof value === 'string' ? value : '';
   }
+  for (const key of TEST_LIST_KEYS) {
+    const value = testRaw[key];
+    out.test[key] = Array.isArray(value) ? value.filter(v => typeof v === 'string' && v.trim() !== '') : [];
+  }
   return out;
 }
 
@@ -119,6 +130,10 @@ function mergeSettings(doc, patch) {
   if (src.test && typeof src.test === 'object') {
     for (const [key, value] of Object.entries(src.test)) {
       if (typeof value === 'string') current.test[key] = value;
+    }
+    for (const key of TEST_LIST_KEYS) {
+      const value = src.test[key];
+      if (Array.isArray(value)) current.test[key] = value.filter(v => typeof v === 'string' && v.trim() !== '');
     }
   }
   // Unknown keys are preserved verbatim so a hand-edited file is never silently rewritten.
@@ -169,6 +184,7 @@ module.exports = {
   TOOL_KEYS,
   PARAM_BOOL_KEYS,
   TEST_KEYS,
+  TEST_LIST_KEYS,
   DEFAULT_PARAMETERS,
   defaultSettingsMap,
   emptySettings,

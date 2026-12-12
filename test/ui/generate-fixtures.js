@@ -16,7 +16,7 @@ const os = require('os');
 const path = require('path');
 
 const REPO = path.resolve(__dirname, '..', '..');
-const { elaborateModule } = require(path.join(REPO, 'src', 'yosysRunner.js'));
+const { elaborateModule, extractModuleName } = require(path.join(REPO, 'src', 'yosysRunner.js'));
 const { elaborateTestbenchWithSlang } = require(path.join(REPO, 'src', 'slangTbRunner.js'));
 const OUT_DIR = path.join(__dirname, 'fixtures');
 
@@ -504,6 +504,35 @@ function stripAbsolutePaths(graph, tempRoot) {
   return clean;
 }
 
+/** Checked-in example design directories, relative to the repository root. */
+const EXAMPLE_DIRS = {
+  vhdl: path.join(REPO, 'test', 'fixtures', 'vhdl'),
+  verilog: path.join(REPO, 'test', 'fixtures', 'verilog')
+};
+
+/** Write a whole project directory tree (already on disk) into the temp root. */
+function copyTree(srcDir, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const src = path.join(srcDir, entry.name);
+    const dest = path.join(destDir, entry.name);
+    if (entry.isDirectory()) copyTree(src, dest);
+    else fs.copyFileSync(src, dest);
+  }
+}
+
+async function elaborateFromDir(srcDir, topFile, topModule) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-studio-example-'));
+  try {
+    copyTree(srcDir, root);
+    const graph = await elaborate(root, topFile, topModule);
+    // Strip against this temp root while it still exists, so no absolute path leaks.
+    return stripAbsolutePaths(graph, root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 function main() {
   return (async () => {
   let yosys = '';
@@ -576,6 +605,27 @@ function main() {
     const vhdlTbRoot = path.join(tmpRoot, 'vhdl_tb');
     writeProject(vhdlTbRoot, { ...vhdlFiles, ...vhdlTbFiles });
     out.tbVhdl = stripAbsolutePaths(await elaborate(vhdlTbRoot, 'tb_mux_reg.bhv.vhd', undefined), vhdlTbRoot);
+
+    // --- Checked-in example designs (VHDL and Verilog-2001) -----------------
+    out.exampleVhdl = await elaborateFromDir(EXAMPLE_DIRS.vhdl, 'top.vhd', 'counter_top');
+    out.exampleVerilog = await elaborateFromDir(EXAMPLE_DIRS.verilog, 'top.v', 'counter_top');
+
+    // --- Self-test over the declared project files --------------------------
+    // Each entry declares a file in the settings file under settings.test.designFiles,
+    // so the suite exercises the designer's own project rather than synthetic samples.
+    const declaredFiles = testEnv.requireDesignFiles(1);
+    const declaredRoot = testEnv.requireProject();
+    for (const file of declaredFiles) {
+      const rel = path.relative(declaredRoot, file) || path.basename(file);
+      const key = `project_${rel.replace(/[^A-Za-z0-9]+/g, '_')}`;
+      const module = extractModuleName(file);
+      out[key] = stripAbsolutePaths(await elaborateModule({
+        yosysPath: YOSYS(),
+        targetFile: file,
+        topModule: module,
+        toolchain: testEnv.toolchain
+      }), declaredRoot);
+    }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

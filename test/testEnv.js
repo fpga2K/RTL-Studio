@@ -28,7 +28,8 @@
  *         "testbenchFile": "/path/to/rtl-project/tb/tb_mdp3_mbp_top.sv",
  *         "topFile": "/path/to/rtl-project/rtl/mdp3_mbp_top.sv",
  *         "packageFile": "/path/to/rtl-project/rtl/mdp3_pkg.sv",
- *         "muxFile": "/path/to/rtl-project/rtl/mdp3_sbe_decoder.sv"
+ *         "muxFile": "/path/to/rtl-project/rtl/mdp3_sbe_decoder.sv",
+ *         "designFiles": ["/path/to/file.sv", "/path/to/another.sv"]
  *       }
  *     }
  *   }
@@ -110,6 +111,27 @@ function requireToolchain() {
   return settings.toolchain;
 }
 
+/**
+ * Paths the suites should elaborate, declared in the settings file.
+ * Entries are filtered to existing files, so a stale declaration is skipped
+ * instead of producing a confusing toolchain error.
+ */
+function designFiles() {
+  const list = loadSettings().test.designFiles || [];
+  return list.filter(p => fs.existsSync(p));
+}
+
+/** Fail unless the settings file declares at least `count` usable design files. */
+function requireDesignFiles(minCount = 1) {
+  const files = designFiles();
+  if (files.length < minCount) {
+    throw new Error(
+      `settings.test.designFiles in ${CONFIG_PATH} must list at least ${minCount} existing file(s); found ${files.length}.`
+    );
+  }
+  return files;
+}
+
 /** Fail unless the settings file declares a project root that exists. */
 function requireProject() {
   const value = (testFile('projectRoot') || '').trim();
@@ -130,7 +152,9 @@ module.exports = {
   tool,
   parameter,
   testFile,
+  designFiles,
   requireToolchain,
   requireProject,
+  requireDesignFiles,
   isFile
 };

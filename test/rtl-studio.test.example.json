@@ -25,7 +25,12 @@
       "testbenchFile": "/absolute/path/to/your/rtl-project/tb/tb_top.sv",
       "topFile": "/absolute/path/to/your/rtl-project/rtl/top.sv",
       "packageFile": "/absolute/path/to/your/rtl-project/rtl/pkg.sv",
-      "muxFile": "/absolute/path/to/your/rtl-project/rtl/mux_decoder.sv"
+      "muxFile": "/absolute/path/to/your/rtl-project/rtl/mux_decoder.sv",
+      "designFiles": [
+        "/absolute/path/to/your/rtl-project/rtl/first.sv",
+        "/absolute/path/to/your/rtl-project/rtl/second.sv",
+        "/absolute/path/to/your/rtl-project/rtl/third.sv"
+      ]
     }
   }
 }

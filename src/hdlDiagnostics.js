@@ -6,6 +6,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { collectProjectFiles } = require('./yosysRunner');
 const { isVhdlFile, isHdlFile } = require('./hdlIndex');
+const toolPaths = require('./toolPaths');
 
 /**
  * Real-time HDL diagnostics provider powered by OSS CAD Suite:
@@ -76,9 +77,10 @@ class HdlDiagnosticsManager {
     if (isExplicitPath && !fs.existsSync(slangPath)) return;
 
     const { files, projectRoot } = collectProjectFiles(filePath);
+    // slang has no `--no-color` flag (color is opt-in via `--color-diagnostics`);
+    // passing an unknown option makes it exit before parsing, so diagnostics vanish.
     const args = [
       '--timescale', '1ns/1ps',
-      '--no-color',
       '--error-limit', '50',
       ...files
     ];

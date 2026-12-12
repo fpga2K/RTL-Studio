@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.11 — Project Self-Test and Language Example Suites
+- **Self-test over the project's own SystemVerilog (`test/ui/mdp3-project.spec.js`):** Runs the full viewer behaviour set — rendering, block/net/port selection, clk/rst filtering, search, navigation, zoom/fit/pan, and SVG export — against the design files declared in `settings.test.designFiles`, so the suite exercises real project RTL instead of synthetic samples.
+- **Example VHDL suite (`test/ui/vhdl-example.spec.js`):** Four VHDL-2008 files in `test/fixtures/vhdl` (package, two submodules, top level) covering entity-level unit naming, submodule drill-down, and clk/rst classification.
+- **Example Verilog-2001 suite (`test/ui/verilog-example.spec.js`):** Three Verilog files in `test/fixtures/verilog` (parameterised adder, two-flop synchroniser, top level) covering parameterised instances and the `read_verilog` path.
+- **Shared helpers (`test/ui/viewer-helpers.js`):** SVG hit-target resolution, path-walking net clicks, synthetic mouse buttons 3/4, and the clk/rst toggle state now live in one module used by all four suites.
+- **SystemVerilog lint fix:** `slang` was invoked with `--no-color`, which slang rejects as an unknown option — it exited before parsing, so no SV diagnostics were ever reported. Removed the flag and added a regression test that asserts a real diagnostic is produced.
+- **`toolPaths` import fix:** `hdlDiagnostics.js` referenced `toolPaths` without requiring it, so any lint run threw `ReferenceError`. Import added; the new lint test exercises that path.
+- **Tests:** 23/23 Node tests, 90/90 Playwright tests. `graphs.json` shrinks from 10 MB to 2.5 MB by dropping the pathological 3,327-block design from the default `designFiles` list.
+
 ## 0.8.10 — Single Settings File for Locations and Parameters
 - **Settings File (`src/settingsStore.js`):** The `settings` block of `.rtl-studio.json` is now the single source of truth for every location and parameter — `toolchain` (tool paths), `parameters` (product parameters), and `test` (files the automated suites exercise). Unset entries are left out rather than written back as empty strings.
 - **Change Capture:** The extension writes the settings file on activation and on every `onDidChangeConfiguration`, and the settings panel persists each change through `projectManager.updateSettings()`. Only keys the user actually set are written (via `inspect`, not `get`), so unset values are never clobbered.
