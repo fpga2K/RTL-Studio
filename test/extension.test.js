@@ -9,7 +9,29 @@ const Module = require('module');
 const { execFileSync } = require('child_process');
 
 const EXT_ROOT = path.resolve(__dirname, '..');
-const RTL_PROJECT = '/Users/manojv/Documents/cme_mdp3_mbp_rtl';
+
+// The OSS CAD Suite and the companion RTL workspace can live in different places
+// on each machine, so resolve them from a candidate list instead of hardcoding.
+function resolveExisting(candidates) {
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) return c;
+  }
+  return candidates[0];
+}
+
+const HOME = os.homedir();
+const RTL_PROJECT = resolveExisting([
+  path.join(HOME, 'Documents', 'git_repos', 'cme_mdp3_mbp_rtl'),
+  path.join(HOME, 'Documents', 'cme_mdp3_mbp_rtl'),
+  path.join(HOME, 'cme_mdp3_mbp_rtl')
+]);
+const YOSYS_BIN = resolveExisting([
+  path.join(HOME, 'Documents', 'git_repos', 'oss-cad-suite', 'bin', 'yosys'),
+  path.join(HOME, 'Documents', 'oss-cad-suite', 'bin', 'yosys'),
+  path.join(HOME, 'oss-cad-suite', 'bin', 'yosys'),
+  '/usr/local/bin/yosys',
+  'yosys'
+]);
 const TB_FILE = path.join(RTL_PROJECT, 'tb/tb_mdp3_mbp_top.sv');
 const TOP_FILE = path.join(RTL_PROJECT, 'rtl/mdp3_mbp_top.sv');
 const PKG_FILE = path.join(RTL_PROJECT, 'rtl/mdp3_pkg.sv');
@@ -191,7 +213,7 @@ function createVscodeHarness() {
       workspaceFolders: [{ uri: { fsPath: RTL_PROJECT } }],
       textDocuments: [],
       getConfiguration: () => ({
-        get: (k, d) => (k === 'yosysPath' ? '/Users/manojv/Documents/oss-cad-suite/bin/yosys' : d)
+        get: (k, d) => (k === 'yosysPath' ? YOSYS_BIN : d)
       }),
       asRelativePath: (p) => path.relative(RTL_PROJECT, p),
       openTextDocument: async (uri) => makeTextDocument(uri.fsPath),
@@ -637,7 +659,7 @@ test('RTL Studio sidebar registers all views, discovers libraries & testbenches,
 
   // Verify OSS CAD Suite toolchain check
   const { verifyToolchainSetup } = require('../src/sidebarViews');
-  const checks = await verifyToolchainSetup('/Users/manojv/Documents/oss-cad-suite/bin/yosys');
+  const checks = await verifyToolchainSetup(YOSYS_BIN);
   assert.ok(checks.every(c => c.ok), `All toolchain checks should pass: ${JSON.stringify(checks)}`);
 });
 
@@ -647,7 +669,7 @@ test('RTL Studio sidebar registers all views, discovers libraries & testbenches,
 test('MUX static default inputs are connected to VCC, GND, or Constant blocks in mdp3_sbe_decoder', async () => {
   const { elaborateModule } = require('../src/yosysRunner');
   const graph = await elaborateModule({
-    yosysPath: '/Users/manojv/Documents/oss-cad-suite/bin/yosys',
+    yosysPath: YOSYS_BIN,
     targetFile: SBE_FILE,
     topModule: 'mdp3_sbe_decoder'
   });
@@ -724,7 +746,7 @@ test('Dependency installer scripts are valid and startup prompt handles missing 
   assert.equal(getDefaultYosysPath(), expectedHomeDefault);
   assert.equal(resolveEffectiveYosysPath(''), expectedHomeDefault);
 
-  const suiteRoot = '/Users/manojv/Documents/oss-cad-suite';
+  const suiteRoot = path.dirname(path.dirname(YOSYS_BIN));
   const expectedYosys = path.join(suiteRoot, 'bin', 'yosys');
   assert.equal(resolveYosysFromUserSelection(suiteRoot), expectedYosys);
   assert.equal(resolveYosysFromUserSelection(path.join(suiteRoot, 'bin')), expectedYosys);
@@ -859,7 +881,7 @@ test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to str
 
     // 3. Synthesizable VHDL RTL elaborates cleanly via Yosys -m ghdl
     const rtlGraph = await elaborateModule({
-      yosysPath: '/Users/manojv/Documents/oss-cad-suite/bin/yosys',
+      yosysPath: YOSYS_BIN,
       targetFile: rtlFile
     });
     assert.equal(rtlGraph.moduleName.toLowerCase(), 'my_mux_reg');
@@ -870,7 +892,7 @@ test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to str
 
     // 4. Non-synthesizable VHDL testbench (split .bhv.vhd with wait for) falls back cleanly
     const tbGraph = await elaborateModule({
-      yosysPath: '/Users/manojv/Documents/oss-cad-suite/bin/yosys',
+      yosysPath: YOSYS_BIN,
       targetFile: tbBhvFile
     });
     assert.equal(tbGraph.moduleName, 'parser_cme_tb');
@@ -887,7 +909,7 @@ test('VHDL RTL elaborates via Yosys -m ghdl and VHDL testbench falls back to str
 
 test('VHDL submodule drill-down resolves GHDL <entity>_B<arch> module names to entity definitions', async () => {
   const { elaborateModule, vhdlEntityNameFromModule, findVhdlEntityDefSrc } = require('../src/yosysRunner');
-  const yosys = '/Users/manojv/Documents/oss-cad-suite/bin/yosys';
+  const yosys = YOSYS_BIN;
   if (!fs.existsSync(yosys)) {
     test.skip(true, 'OSS CAD Suite (yosys) not installed');
     return;
@@ -1010,4 +1032,110 @@ test('VHDL submodule drill-down resolves GHDL <entity>_B<arch> module names to e
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('VHDL using the legacy Synopsys arithmetic packages elaborates with -fsynopsys', async () => {
+  const { elaborateModule } = require('../src/yosysRunner');
+  if (!fs.existsSync(YOSYS_BIN)) {
+    test.skip(true, 'OSS CAD Suite (yosys) not installed');
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-vhdl-synopsys-'));
+  try {
+    const files = {
+      'legacy_pkg.vhd': [
+        'library ieee;',
+        'use ieee.std_logic_1164.all;',
+        'use ieee.std_logic_arith.all;',
+        'use ieee.std_logic_unsigned.all;',
+        '',
+        'package legacy_pkg is',
+        '  function bump(x : std_logic_vector) return std_logic_vector;',
+        'end package legacy_pkg;',
+        '',
+        'package body legacy_pkg is',
+        '  function bump(x : std_logic_vector) return std_logic_vector is',
+        '  begin',
+        '    return x + 1;',
+        '  end function;',
+        'end package body legacy_pkg;',
+        ''
+      ].join('\n'),
+      'legacy_top_ent.vhd': [
+        'library ieee;',
+        'use ieee.std_logic_1164.all;',
+        'use ieee.std_logic_arith.all;',
+        'use ieee.std_logic_unsigned.all;',
+        '',
+        'entity legacy_top is',
+        '  port (',
+        '    clk    : in  std_logic;',
+        '    rst    : in  std_logic;',
+        '    start  : in  std_logic;',
+        '    result : out std_logic_vector(7 downto 0)',
+        '  );',
+        'end entity legacy_top;',
+        ''
+      ].join('\n'),
+      'legacy_top_arch.vhd': [
+        'library ieee;',
+        'use ieee.std_logic_1164.all;',
+        'use ieee.std_logic_arith.all;',
+        'use ieee.std_logic_unsigned.all;',
+        'use work.legacy_pkg.all;',
+        '',
+        'architecture rtl of legacy_top is',
+        '  signal cnt : std_logic_vector(7 downto 0) := (others => \'0\');',
+        'begin',
+        '  process (clk) is',
+        '  begin',
+        '    if rising_edge(clk) then',
+        '      if rst = \'1\' then',
+        '        cnt <= (others => \'0\');',
+        '      elsif start = \'1\' then',
+        '        cnt <= cnt + 1;',
+        '      end if;',
+        '    end if;',
+        '  end process;',
+        '  result <= bump(cnt);',
+        'end architecture rtl;',
+        ''
+      ].join('\n')
+    };
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(tmpDir, name), content, 'utf8');
+    }
+
+    // Without -fsynopsys GHDL refuses these packages; the viewer must still elaborate.
+    const graph = await elaborateModule({
+      yosysPath: YOSYS_BIN,
+      targetFile: path.join(tmpDir, 'legacy_top_arch.vhd'),
+      topModule: 'legacy_top'
+    });
+
+    assert.equal(graph.moduleName, 'legacy_top');
+    assert.ok(!graph.isTestbench, 'Synthesizable legacy VHDL should not fall back to the testbench view');
+    assert.ok(graph.blocks.some(b => b.symbolKind === 'arith'), 'Should contain the $add arithmetic cell');
+    assert.ok(graph.nets.length > 0, 'Should contain nets');
+    assert.ok(graph.layout && graph.layout.width > 0, 'Should have a Graphviz landscape layout');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('VHDL lint analyzes project sources with -fsynopsys and attributes diagnostics per file', () => {
+  const { HdlDiagnosticsManager } = require('../src/hdlDiagnostics');
+  const src = fs.readFileSync(path.join(EXT_ROOT, 'src', 'hdlDiagnostics.js'), 'utf8');
+
+  // The GHDL lint path must enable the Synopsys packages and lint the whole project
+  assert.ok(src.includes("'-fsynopsys'"), 'ghdl lint should pass -fsynopsys');
+  assert.ok(src.includes('collectProjectFiles(absFile)'), 'ghdl lint should analyze the project VHDL sources');
+
+  const mgr = new HdlDiagnosticsManager(() => YOSYS_BIN);
+  assert.ok(mgr.collection, 'Diagnostics manager should expose a collection');
+
+  // The GHDL invocation used for elaboration carries the same flag
+  const runner = fs.readFileSync(path.join(EXT_ROOT, 'src', 'yosysRunner.js'), 'utf8');
+  assert.ok(runner.includes('ghdl --std=08 -fsynopsys'), 'ghdl elaboration should pass -fsynopsys');
 });

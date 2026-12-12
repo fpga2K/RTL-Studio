@@ -20,11 +20,25 @@ const { elaborateModule } = require(path.join(REPO, 'src', 'yosysRunner.js'));
 const { elaborateTestbenchWithSlang } = require(path.join(REPO, 'src', 'slangTbRunner.js'));
 const OUT_DIR = path.join(__dirname, 'fixtures');
 
-const COMPANION_TB = path.join(
-  require('os').homedir(), 'Documents', 'cme_mdp3_mbp_rtl', 'tb', 'tb_mdp3_mbp_top.sv'
-);
+const COMPANION_TB = (() => {
+  const home = require('os').homedir();
+  const candidates = [
+    path.join(home, 'Documents', 'git_repos', 'cme_mdp3_mbp_rtl', 'tb', 'tb_mdp3_mbp_top.sv'),
+    path.join(home, 'Documents', 'cme_mdp3_mbp_rtl', 'tb', 'tb_mdp3_mbp_top.sv'),
+    path.join(home, 'cme_mdp3_mbp_rtl', 'tb', 'tb_mdp3_mbp_top.sv')
+  ];
+  return candidates.find(c => fs.existsSync(c)) || candidates[0];
+})();
 
-const YOSYS = process.env.RTL_STUDIO_YOSYS || path.join(os.homedir(), 'Documents', 'oss-cad-suite', 'bin', 'yosys');
+const YOSYS = process.env.RTL_STUDIO_YOSYS || (() => {
+  const candidates = [
+    path.join(os.homedir(), 'Documents', 'git_repos', 'oss-cad-suite', 'bin', 'yosys'),
+    path.join(os.homedir(), 'Documents', 'oss-cad-suite', 'bin', 'yosys'),
+    path.join(os.homedir(), 'oss-cad-suite', 'bin', 'yosys'),
+    '/usr/local/bin/yosys'
+  ];
+  return candidates.find(c => fs.existsSync(c)) || candidates[0];
+})();
 
 const files = {
   'pkg.sv': `package arith_pkg;
@@ -129,6 +143,106 @@ begin
     end if;
   end process;
 end architecture bhv;
+`
+};
+
+const vhdlSynopsysFiles = {
+  'legacy_pkg.vhd': `library ieee;
+use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
+
+package legacy_pkg is
+  constant WIDTH : integer := 8;
+  function saturate(x : std_logic_vector) return std_logic_vector;
+end package legacy_pkg;
+
+package body legacy_pkg is
+  function saturate(x : std_logic_vector) return std_logic_vector is
+    variable r : std_logic_vector(WIDTH - 1 downto 0);
+  begin
+    r := x + 1;
+    return r;
+  end function;
+end package body legacy_pkg;
+`,
+  'legacy_counter_ent.vhd': `library ieee;
+use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
+
+entity legacy_counter is
+  port (
+    clk   : in  std_logic;
+    rst   : in  std_logic;
+    en    : in  std_logic;
+    count : out std_logic_vector(7 downto 0)
+  );
+end entity legacy_counter;
+`,
+  'legacy_counter_arch.vhd': `library ieee;
+use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
+
+architecture rtl of legacy_counter is
+  signal cnt : std_logic_vector(7 downto 0) := (others => '0');
+begin
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if rst = '1' then
+        cnt <= (others => '0');
+      elsif en = '1' then
+        cnt <= cnt + 1;
+      end if;
+    end if;
+  end process;
+  count <= cnt;
+end architecture rtl;
+`,
+  'legacy_top_ent.vhd': `library ieee;
+use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
+
+entity legacy_top is
+  port (
+    clk    : in  std_logic;
+    rst    : in  std_logic;
+    start  : in  std_logic;
+    result : out std_logic_vector(7 downto 0)
+  );
+end entity legacy_top;
+`,
+  'legacy_top_arch.vhd': `library ieee;
+use ieee.std_logic_1164.all;
+use ieee.std_logic_arith.all;
+use ieee.std_logic_unsigned.all;
+use work.legacy_pkg.all;
+
+architecture structural of legacy_top is
+  component legacy_counter is
+    port (
+      clk   : in  std_logic;
+      rst   : in  std_logic;
+      en    : in  std_logic;
+      count : out std_logic_vector(7 downto 0)
+    );
+  end component;
+
+  signal cnt_q : std_logic_vector(7 downto 0);
+begin
+  u_cnt : component legacy_counter
+    port map (
+      clk   => clk,
+      rst   => rst,
+      en    => start,
+      count => cnt_q
+    );
+
+  result <= saturate(cnt_q);
+end architecture structural;
 `
 };
 
@@ -447,6 +561,13 @@ function main() {
     const vhdlRoot = path.join(tmpRoot, 'vhdl');
     writeProject(vhdlRoot, { ...vhdlFiles });
     out.rtlVhdl = stripAbsolutePaths(await elaborate(vhdlRoot, 'mux_reg.bhv.vhd', undefined), vhdlRoot);
+
+    const vhdlSynopsysRoot = path.join(tmpRoot, 'vhdl_synopsys');
+    writeProject(vhdlSynopsysRoot, vhdlSynopsysFiles);
+    out.rtlVhdlSynopsys = stripAbsolutePaths(
+      await elaborate(vhdlSynopsysRoot, 'legacy_top_arch.vhd', 'legacy_top'),
+      vhdlSynopsysRoot
+    );
 
     const vhdlMixedRoot = path.join(tmpRoot, 'vhdl_mixed');
     writeProject(vhdlMixedRoot, vhdlMixedFiles);

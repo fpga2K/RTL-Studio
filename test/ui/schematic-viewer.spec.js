@@ -256,6 +256,26 @@ test.describe('Schematic viewer — rendering', () => {
     await expect(page.locator(`.block-group[data-id="${mux.id}"] .gate-shape.mux-shape`)).toHaveCount(1);
   });
 
+  test('renders VHDL that uses the legacy Synopsys arithmetic packages', async ({ page }) => {
+    // Quartus/Altera-generated VHDL pulls in std_logic_arith / std_logic_unsigned,
+    // which GHDL only accepts with -fsynopsys.
+    const graph = await openViewer(page, 'rtlVhdlSynopsys');
+
+    expect(graph.moduleName).toBe('legacy_top');
+    expect(graph.isTestbench).toBeFalsy();
+    await expect(page.locator('#loadingOverlay')).toHaveClass(/hidden/);
+
+    const renderedIds = await page.locator('.block-group').evaluateAll(ns => ns.map(n => n.getAttribute('data-id')));
+    expect(renderedIds.sort()).toEqual(graph.blocks.map(b => b.id).sort());
+
+    const arith = graph.blocks.find(b => b.symbolKind === 'arith');
+    await expect(page.locator(`.block-group[data-id="${arith.id}"] .gate-op-text`)).toHaveText('+');
+
+    const sub = graph.blocks.find(b => b.isSubmodule);
+    await expect(page.locator(`.block-group[data-id="${sub.id}"]`)).toHaveClass(/submodule/);
+    expect(sub.defSrc).toBeTruthy();
+  });
+
   test('renders the testbench view with behavioral and interface blocks', async ({ page }) => {
     const graph = await openViewer(page, 'tbSv');
 

@@ -104,7 +104,7 @@ Supported across SystemVerilog-2023, Verilog-2005, and VHDL-2019:
 - **Design Hierarchy:** Expand **Hierarchy** in the RTL Studio sidebar to inspect the top-to-bottom module/DUT instantiation tree.
 
 ### Running Linting Analysis
-- **Automatic Linting:** Opening or saving any `.sv`/`.v` file runs `slang` across your project files; opening or saving a `.vhd`/`.vhdl` file runs `ghdl -s --std=08`. Errors and warnings appear inline in the editor and in VS Code's **Problems** panel.
+- **Automatic Linting:** Opening or saving any `.sv`/`.v` file runs `slang` across your project files; opening or saving a `.vhd`/`.vhdl` file runs `ghdl -s --std=08 -fsynopsys` across the project's VHDL sources (the Synopsys packages `std_logic_arith`/`std_logic_unsigned`/`std_logic_signed` used by Quartus-generated VHDL are enabled). Errors and warnings appear inline in the editor and in VS Code's **Problems** panel.
 - **Manual Project Lint:** In the **Tasks** view of the RTL Studio sidebar, click **Lint Active Project (slang / ghdl)**.
 - **Activity & Command Logs:** Every CLI invocation (`yosys`, `slang`, `ghdl`, `dot`, `vscode.open`) and its status is logged to **View → Output → RTL Studio** (or click **Show RTL Studio Output Log** in **Tasks** or **Testbenches - Output**).
 

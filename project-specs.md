@@ -23,7 +23,7 @@
 RTL Studio is a VS Code IDE extension and interactive schematic viewer for **SystemVerilog-2023**, **Verilog-2005**, and **VHDL-2019**:
 - TextMate syntax highlighting and language configurations for SV, Verilog, and VHDL.
 - Project-wide asynchronous HDL indexing and 13 VS Code language providers (Go to Definition/Declaration/Implementation, Find References, Hover, Document/Workspace Symbols, Document Highlight, Rename, Autocomplete with auto-instantiation snippets, Signature Help, CodeLens, Folding, Formatting).
-- Real-time debounced linting via `slang` (SV/Verilog) and `ghdl -s --std=08` (VHDL).
+- Real-time debounced linting via `slang` (SV/Verilog) and `ghdl -s --std=08 -fsynopsys` (VHDL, project-wide).
 - Interactive landscape RTL and testbench schematics rendered as SVG in a VS Code webview, powered by Yosys (`read_slang` / `-m slang` / `read_verilog -sv` for SV/Verilog, `yosys -m ghdl` for VHDL), standalone `slang --ast-json` and VHDL structural fallbacks for non-synthesizable testbenches, and Graphviz `dot` (`rankdir=LR`).
 - Bidirectional source-code cross-probing, hierarchy drill-down with Mouse Back/Forward history, VCC/GND/Constant blocks, IEEE electrical gate symbols, clock/reset net filtering, and SVG export.
 - Dedicated **RTL Studio** Activity Bar sidebar (Projects, Sources & Libraries, Design Hierarchy with top-level selection & search, Watchers, Tasks, Testbenches, Testbenches Output with VaporView waveform launch, and Extension Settings & Configuration).
@@ -82,7 +82,7 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `src/toolchainInstaller.js` | ~13 KB | Cross-platform OSS CAD Suite path resolution (`~/oss-cad-suite/bin/yosys` default), auto-detection across common install locations, `checkYosysAvailable`, `checkGhdlAvailable`, interactive folder picker, and automated execution of `scripts/install-deps.sh` / `.ps1`. |
 | `src/autoUpdater.js` | ~11 KB | 24h throttled GitHub update checker (`checkForUpdates`). Queries GitHub Releases API for `fpga2K/RTL-Studio` (with `main` branch `package.json` fallback), downloads `.vsix` asset (or builds from source archive via `build_vsix.py`), and installs it into VS Code with a reload prompt. |
 | `src/hdlHierarchyView.js` | ~6.5 KB | `HdlHierarchyProvider` TreeDataProvider for the **Hierarchy** sidebar view. Computes root design units, supports persistent top-level selection (hides all other roots, expands selected top with green `pass-filled` icon + `(Top)` badge), supports `searchQuery` filtering and `getSearchableUnits()`. |
-| `src/hdlDiagnostics.js` | ~6.4 KB | Debounced real-time linting (`HdlDiagnosticsManager`): runs `slang` for SV/Verilog and `ghdl -s --std=08` for VHDL, parses compiler diagnostics into VS Code `DiagnosticCollection` entries, and maps errors/warnings back to exact file lines. |
+| `src/hdlDiagnostics.js` | ~6.4 KB | Debounced real-time linting (`HdlDiagnosticsManager`): runs `slang` for SV/Verilog and `ghdl -s --std=08 -fsynopsys` for VHDL, parses compiler diagnostics into VS Code `DiagnosticCollection` entries, and maps errors/warnings back to exact file lines. |
 | `src/logger.js` | ~1.6 KB | Timestamped `RTL Studio` VS Code Output Channel wrapper (`info`, `warn`, `error`, `cmd`, `raw`). Every CLI invocation (`yosys`, `slang`, `ghdl`, `dot`) is logged here. |
 
 ### Assets, Grammars, Scripts & Tests
@@ -98,7 +98,8 @@ All paths below are relative to the repository root (`/Users/manojv/Documents/RT
 | `scripts/install-deps.sh` | macOS/Linux installer: downloads OSS CAD Suite (arm64/x64), checks/installs `ghdl` (Homebrew/apt fallback if missing), optionally installs `lramseyer.vaporview`. |
 | `scripts/install-deps.ps1` | Windows PowerShell installer: downloads OSS CAD Suite, verifies `yosys`/`slang`/`dot`/`ghdl`, optionally installs VaporView. |
 | `scripts/bump.sh` | Executable release helper: bumps `package.json` (`--patch`/`--minor`/`--major` or explicit version), runs `python3 build_vsix.py`, commits, pushes to `origin/main`, and optionally installs into VS Code (`--install`). |
-| `test/extension.test.js` (~40 KB) | Automated `node:test` suite (15 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, and VHDL testbench fallback. |
+| `test/extension.test.js` (~46 KB) | Automated `node:test` suite (18 end-to-end tests) with a mock of the `vscode` API covering activation, indexing, language features, `DocumentSymbol` invariants, linting, hierarchy, sidebar views, SV/Verilog/VHDL schematic elaboration, VHDL testbench fallback, GHDL `<entity>_B<arch>` drill-down, and legacy Synopsys-package VHDL. |
+| `test/ui/` (~65 KB) | Playwright UI suite for the schematic webview (52 browser tests) plus `harness.html`/`harness.js` (webview DOM mirror + `acquireVsCodeApi` stub), `generate-fixtures.js` (fixture elaboration), and `fixtures/graphs.json`. |
 
 ---
 
@@ -150,7 +151,7 @@ When the user triggers **Open Schematic** (editor title bar, CodeLens, context m
 ### 4.4 Real-Time Linting (`src/hdlDiagnostics.js`)
 - Debounced on file open, save, and edit (when `rtlSchematic.enableLinting` is `true`).
 - **SV/Verilog:** runs `slang` with project include dirs and file list; parses `file:line:col: error|warning: msg`.
-- **VHDL:** runs `ghdl -s --std=08` (with `GHDL_PREFIX` env); parses `file:line:col: error|warning: msg`.
+- **VHDL:** runs `ghdl -s --std=08 -fsynopsys` over the project's VHDL sources (with `GHDL_PREFIX` env); parses `file:line:col: error|warning: msg` and attributes each diagnostic to its own file.
 - Diagnostics are published to VS Code's Problems panel and cleared/updated cleanly per file.
 
 ---
@@ -160,7 +161,7 @@ When the user triggers **Open Schematic** (editor title bar, CodeLens, context m
 ### Required External Tools
 1. **OSS CAD Suite** (provides `yosys`, `slang`, `dot`, `ghdl`, and `lib/ghdl` runtime libraries):
    - Default path resolved by `src/toolchainInstaller.js`: `~/oss-cad-suite/bin/yosys` (Windows: `%USERPROFILE%\oss-cad-suite\bin\yosys.exe`).
-   - **Local macOS workstation install:** `~/Documents/oss-cad-suite` (OSS CAD Suite `2026-12-08`, `darwin-arm64`, Yosys `0.71+218`, slang `12.1.0`, GHDL `7.0.0-dev`, Graphviz `dot`).
+   - **Local macOS workstation install:** `~/Documents/git_repos/oss-cad-suite` (OSS CAD Suite `2026-12-08`, `darwin-arm64`, Yosys `0.71+218`, slang `12.1.0`, GHDL `7.0.0-dev`, Graphviz `dot`). Tests resolve the toolchain from a candidate list rather than a hardcoded path.
    - All sibling binaries (`slang`, `dot`, `ghdl`) are resolved from the same `bin/` directory as `rtlSchematic.yosysPath`, with `PATH` fallbacks where applicable.
 2. **VaporView VS Code Extension (`lramseyer.vaporview`):**
    - Declared in `package.json` under `extensionDependencies`. Used to open `.fst`, `.vcd`, and `.ghw` waveform dumps from **Testbenches - Output**.
@@ -169,7 +170,7 @@ When the user triggers **Open Schematic** (editor title bar, CodeLens, context m
    - **Node.js (v18+)** — required to run `node --test test/extension.test.js`.
 
 ### Companion Test Workspace
-- **SystemVerilog RTL & Testbench Workspace:** `~/Documents/cme_mdp3_mbp_rtl` (14 HDL files including `rtl/mdp3_pkg.sv`, `rtl/mdp3_if.sv`, `rtl/mdp3_mbp_top.sv`, `rtl/mdp3_sbe_decoder.sv`, `tb/tb_mdp3_mbp_top.sv`, and `mdp3_mbp_sim.fst`). Used by `test/extension.test.js` when present on disk.
+- **SystemVerilog RTL & Testbench Workspace:** `~/Documents/git_repos/cme_mdp3_mbp_rtl` (14 HDL files including `rtl/mdp3_pkg.sv`, `rtl/mdp3_if.sv`, `rtl/mdp3_mbp_top.sv`, `rtl/mdp3_sbe_decoder.sv`, `tb/tb_mdp3_mbp_top.sv`, and `mdp3_mbp_sim.fst`). Used by `test/extension.test.js` when present on disk.
 
 ---
 
@@ -224,7 +225,7 @@ Run `scripts/bump.sh` in Terminal after committing and pushing code changes:
 
 ### Running the Automated Test Suite
 Run `node --test test/extension.test.js` from the repository root.
-- **Expected result (in normal Terminal with OSS CAD Suite access):** **16/16 passing**.
+- **Expected result (in normal Terminal with OSS CAD Suite access):** **18/18 passing**.
 - **Sandboxed agent shell note:** If an agent's shell sandbox lacks read/exec access to `~/Documents/oss-cad-suite`, the tests that spawn `yosys`/`slang`/`ghdl` fail with `EPERM`, while the pure-JS tests pass. Always verify the full suite in an unsandboxed Terminal when touching `yosysRunner.js`, `slangTbRunner.js`, `vhdlTbRunner.js`, or `hdlDiagnostics.js`.
 
 ### Running the Schematic Viewer UI Tests (Playwright)
@@ -234,7 +235,7 @@ The webview (`media/webview.js`) is tested in a real Chromium browser:
 cd test/ui
 npm install                 # installs @playwright/test (test-only; runtime deps stay zero)
 npx playwright install chromium
-npx playwright test        # 51 UI tests
+npx playwright test        # 52 UI tests
 node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elaboration
 ```
 

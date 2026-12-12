@@ -513,8 +513,11 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger }) {
     (async () => {
       let result;
       if (vhdlMode) {
+        // -fsynopsys enables the legacy Synopsys packages (std_logic_arith,
+        // std_logic_unsigned, std_logic_signed) used by Quartus/Altera-generated
+        // VHDL; without it GHDL refuses to analyze those files.
         const yosysScript = [
-          `ghdl --std=08 --no-formal ${fileArgs} -e ${yosysQuote(modName)}`,
+          `ghdl --std=08 -fsynopsys --no-formal ${fileArgs} -e ${yosysQuote(modName)}`,
           `hierarchy -check`,
           `proc`,
           `opt_clean`,

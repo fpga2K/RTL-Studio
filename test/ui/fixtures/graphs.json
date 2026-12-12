@@ -8,7 +8,7 @@
       "endLine": 1,
       "endCol": 8
     },
-    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-fixtures-wwFBvk/sv",
+    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-fixtures-1Xx81o/sv",
     "projectFiles": [
       "and_gate.sv",
       "cmp_logic.sv",
@@ -2549,7 +2549,7 @@
       "endLine": 1,
       "endCol": 1
     },
-    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-fixtures-wwFBvk/vhdl",
+    "projectRoot": "/var/folders/sp/767873b13dn5xgshqmfkpztr0000gn/T/rtl-studio-fixtures-1Xx81o/vhdl",
     "projectFiles": [
       "mux_pkg.vhd",
       "mux_reg.ent.vhd",
@@ -3141,6 +3141,414 @@
       }
     }
   },
+  "rtlVhdlSynopsys": {
+    "moduleName": "legacy_top",
+    "moduleSrc": {
+      "file": "legacy_top_arch.vhd",
+      "startLine": 1,
+      "startCol": 1,
+      "endLine": 1,
+      "endCol": 1
+    },
+    "projectRoot": "rtl-studio-fixtures-1Xx81o",
+    "projectFiles": [
+      "mux_pkg.vhd",
+      "legacy_pkg.vhd",
+      "legacy_counter_ent.vhd",
+      "legacy_top_ent.vhd",
+      "mux_reg.ent.vhd",
+      "legacy_counter_arch.vhd",
+      "mux_reg.bhv.vhd",
+      "legacy_top_arch.vhd"
+    ],
+    "topPorts": [
+      {
+        "id": "port:clk",
+        "name": "clk",
+        "direction": "input",
+        "width": 1,
+        "bits": [
+          2
+        ],
+        "src": []
+      },
+      {
+        "id": "port:rst",
+        "name": "rst",
+        "direction": "input",
+        "width": 1,
+        "bits": [
+          3
+        ],
+        "src": []
+      },
+      {
+        "id": "port:start",
+        "name": "start",
+        "direction": "input",
+        "width": 1,
+        "bits": [
+          4
+        ],
+        "src": []
+      },
+      {
+        "id": "port:result",
+        "name": "result",
+        "direction": "output",
+        "width": 8,
+        "bits": [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "src": []
+      }
+    ],
+    "blocks": [
+      {
+        "id": "const:0",
+        "name": "8'd1",
+        "displayName": "8'd1",
+        "type": "CONST",
+        "isSubmodule": false,
+        "symbolKind": "const",
+        "constValue": "8'd1",
+        "src": [],
+        "defSrc": null,
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "Y",
+            "direction": "output",
+            "width": 8,
+            "bits": [
+              "1",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "cell::11",
+        "name": ":11",
+        "displayName": ":11",
+        "type": "$add",
+        "isSubmodule": false,
+        "symbolKind": "arith",
+        "src": [],
+        "defSrc": null,
+        "inputs": [
+          {
+            "name": "A",
+            "direction": "input",
+            "width": 8,
+            "bits": [
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20
+            ]
+          },
+          {
+            "name": "B",
+            "direction": "input",
+            "width": 8,
+            "bits": [
+              "1",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "Y",
+            "direction": "output",
+            "width": 8,
+            "bits": [
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12
+            ]
+          }
+        ]
+      },
+      {
+        "id": "cell:u_cnt",
+        "name": "u_cnt",
+        "displayName": "u_cnt",
+        "type": "legacy_counter_Brtl",
+        "isSubmodule": true,
+        "symbolKind": "submodule",
+        "src": [],
+        "defSrc": {
+          "file": "legacy_counter_ent.vhd",
+          "startLine": 6,
+          "startCol": 1,
+          "endLine": 6,
+          "endCol": 24
+        },
+        "inputs": [
+          {
+            "name": "clk",
+            "direction": "input",
+            "width": 1,
+            "bits": [
+              2
+            ]
+          },
+          {
+            "name": "en",
+            "direction": "input",
+            "width": 1,
+            "bits": [
+              4
+            ]
+          },
+          {
+            "name": "rst",
+            "direction": "input",
+            "width": 1,
+            "bits": [
+              3
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "count",
+            "direction": "output",
+            "width": 8,
+            "bits": [
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20
+            ]
+          }
+        ]
+      }
+    ],
+    "nets": [
+      {
+        "id": "net:0",
+        "name": "clk",
+        "aliases": [
+          "clk"
+        ],
+        "width": 1,
+        "isClkRst": true,
+        "src": [],
+        "driver": {
+          "nodeId": "port:clk",
+          "portName": "clk",
+          "isTopPort": true
+        },
+        "sinks": [
+          {
+            "nodeId": "cell:u_cnt",
+            "portName": "clk",
+            "isTopPort": false,
+            "bitCount": 1
+          }
+        ]
+      },
+      {
+        "id": "net:1",
+        "name": "rst",
+        "aliases": [
+          "rst"
+        ],
+        "width": 1,
+        "isClkRst": true,
+        "src": [],
+        "driver": {
+          "nodeId": "port:rst",
+          "portName": "rst",
+          "isTopPort": true
+        },
+        "sinks": [
+          {
+            "nodeId": "cell:u_cnt",
+            "portName": "rst",
+            "isTopPort": false,
+            "bitCount": 1
+          }
+        ]
+      },
+      {
+        "id": "net:2",
+        "name": "start",
+        "aliases": [
+          "start"
+        ],
+        "width": 1,
+        "isClkRst": false,
+        "src": [],
+        "driver": {
+          "nodeId": "port:start",
+          "portName": "start",
+          "isTopPort": true
+        },
+        "sinks": [
+          {
+            "nodeId": "cell:u_cnt",
+            "portName": "en",
+            "isTopPort": false,
+            "bitCount": 1
+          }
+        ]
+      },
+      {
+        "id": "net:3",
+        "name": "result",
+        "aliases": [
+          "result"
+        ],
+        "width": 8,
+        "isClkRst": false,
+        "src": [],
+        "driver": {
+          "nodeId": "cell::11",
+          "portName": "Y",
+          "isTopPort": false
+        },
+        "sinks": [
+          {
+            "nodeId": "port:result",
+            "portName": "result",
+            "isTopPort": true,
+            "bitCount": 8
+          }
+        ]
+      },
+      {
+        "id": "net:4",
+        "name": "cnt_q",
+        "aliases": [
+          "cnt_q"
+        ],
+        "width": 8,
+        "isClkRst": false,
+        "src": [],
+        "driver": {
+          "nodeId": "cell:u_cnt",
+          "portName": "count",
+          "isTopPort": false
+        },
+        "sinks": [
+          {
+            "nodeId": "cell::11",
+            "portName": "A",
+            "isTopPort": false,
+            "bitCount": 8
+          }
+        ]
+      },
+      {
+        "id": "net:5",
+        "name": "8'd1",
+        "aliases": [
+          "8'd1"
+        ],
+        "width": 8,
+        "isClkRst": false,
+        "isConst": true,
+        "src": [],
+        "driver": {
+          "nodeId": "const:0",
+          "portName": "Y",
+          "isTopPort": false
+        },
+        "sinks": [
+          {
+            "nodeId": "cell::11",
+            "portName": "B",
+            "isTopPort": false,
+            "bitCount": 8
+          }
+        ]
+      }
+    ],
+    "layout": {
+      "width": 836,
+      "height": 272,
+      "positions": {
+        "port:clk": {
+          "x": 36,
+          "y": 36,
+          "w": 92,
+          "h": 22
+        },
+        "port:rst": {
+          "x": 36,
+          "y": 83,
+          "w": 92,
+          "h": 22
+        },
+        "port:start": {
+          "x": 36,
+          "y": 130,
+          "w": 92,
+          "h": 22
+        },
+        "port:result": {
+          "x": 708,
+          "y": 124,
+          "w": 92,
+          "h": 22
+        },
+        "const:0": {
+          "x": 312,
+          "y": 165,
+          "w": 48,
+          "h": 22
+        },
+        "cell::11": {
+          "x": 544,
+          "y": 114,
+          "w": 56,
+          "h": 42
+        },
+        "cell:u_cnt": {
+          "x": 236,
+          "y": 48,
+          "w": 200,
+          "h": 92
+        }
+      }
+    }
+  },
   "rtlVhdlMixed": {
     "moduleName": "dsp_top",
     "moduleSrc": {
@@ -3150,7 +3558,7 @@
       "endLine": 1,
       "endCol": 1
     },
-    "projectRoot": "rtl-studio-fixtures-wwFBvk",
+    "projectRoot": "rtl-studio-fixtures-1Xx81o",
     "projectFiles": [
       "dsp_pkg.vhd",
       "mux_pkg.vhd",
@@ -3974,7 +4382,7 @@
       "endLine": 4,
       "endCol": 1
     },
-    "projectRoot": "rtl-studio-fixtures-wwFBvk",
+    "projectRoot": "rtl-studio-fixtures-1Xx81o",
     "projectFiles": [
       "mux_pkg.vhd",
       "mux_pkg.vhd",

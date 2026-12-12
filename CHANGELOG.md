@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.8 — GHDL `-fsynopsys` Support for Legacy Quartus VHDL
+- **Schematic Viewer Fix:** VHDL elaboration now runs `ghdl --std=08 -fsynopsys …`, so designs using the legacy Synopsys packages (`std_logic_arith`, `std_logic_unsigned`, `std_logic_signed`) — as produced by Quartus/Altera IP — no longer fail with *"use of synopsys package … needs the -fsynopsys option"*.
+- **VHDL Linting Fix:** `ghdl -s --std=08 -fsynopsys` now analyzes the project's VHDL sources together (instead of a single file), so `use work.<pkg>.all` resolves and spurious *"unit … not found in library work"* errors disappear. Diagnostics are attributed to the file that GHDL actually reports, matching the existing `slang` behavior.
+- **Tests:** Added a Node regression test for legacy Synopsys-package elaboration, a UI test rendering a legacy-VHDL schematic, and a check that both GHDL invocations carry `-fsynopsys`. Test toolchain/workspace paths are now resolved from a candidate list instead of being hardcoded.
+
+
 ## 0.8.7 — Schematic Viewer UI Test Suite & VHDL Drill-Down Fixes
 - **Playwright UI Test Suite (`test/ui/`):** Added 51 browser-driven tests that exercise the schematic webview end to end — IEEE gate/VCC/GND/constant symbol rendering, Yosys-style port flags, bus nets and width badges, selection/cross-probing, drill-down, breadcrumbs, back/forward (toolbar, `Alt+←/→`, `Cmd+[/]`, mouse buttons 3/4), clk/rst filtering, search, pan/zoom/fit, SVG export, loading and error overlays. Fixtures come from real Yosys/`slang`/GHDL elaboration (`test/ui/generate-fixtures.js`).
 - **VHDL Submodule Drill-Down Fix:** GHDL's Yosys plugin names submodule modules `<entity>_B<architecture>` (e.g. `accumulator_Brtl`) and exports no `src` attributes, so double-click drill-down and **Open Submodule Definition** failed for VHDL hierarchies. Added `vhdlEntityNameFromModule()` and `findVhdlEntityDefSrc()` to `src/yosysRunner.js` to resolve the entity declaration, and the drill-down command now elaborates the entity name found in the submodule file.

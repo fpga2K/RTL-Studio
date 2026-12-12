@@ -133,27 +133,46 @@ class HdlDiagnosticsManager {
     if (isExplicitPath && !fs.existsSync(ghdlPath)) return;
 
     const absFile = path.resolve(filePath);
-    const dir = path.dirname(absFile);
+    // Analyze the project's VHDL sources together so `use work.<pkg>.all` resolves,
+    // and enable the legacy Synopsys packages (std_logic_arith/_unsigned/_signed)
+    // used by Quartus/Altera-generated VHDL.
+    let files = [absFile];
+    let projectRoot = path.dirname(absFile);
+    try {
+      const collected = collectProjectFiles(absFile);
+      if (collected && Array.isArray(collected.files) && collected.files.length > 0) {
+        files = collected.files;
+        projectRoot = collected.projectRoot || projectRoot;
+      }
+    } catch (_) {
+      files = [absFile];
+    }
+
+    const args = ['-s', '--std=08', '-fsynopsys', ...files];
 
     this.onStart(`Compiling ${path.basename(filePath)} with ghdl…`);
-    if (this.logger) this.logger.cmd(ghdlPath, ['-s', '--std=08', absFile], dir);
+    if (this.logger) this.logger.cmd(ghdlPath, args, projectRoot);
 
     execFile(
       ghdlPath,
-      ['-s', '--std=08', absFile],
-      { cwd: dir, maxBuffer: 8 * 1024 * 1024 },
+      args,
+      { cwd: projectRoot, maxBuffer: 8 * 1024 * 1024 },
       (_err, stdout, stderr) => {
         try {
           const output = `${stderr || ''}\n${stdout || ''}`;
-          const diags = [];
-          const lines = output.split(/\r?\n/);
-          for (const line of lines) {
+          const perFile = new Map();
+          for (const f of files) perFile.set(path.resolve(f), []);
+
+          for (const line of output.split(/\r?\n/)) {
             const m = line.match(/^(.+?):(\d+):(\d+):\s*(error|warning)?\s*:?\s*(.+)$/i);
             if (!m) continue;
+            const rawFile = m[1].trim();
+            const absFileOf = path.isAbsolute(rawFile) ? rawFile : path.resolve(projectRoot, rawFile);
             const lineIdx = Math.max(0, parseInt(m[2], 10) - 1);
             const colIdx = Math.max(0, parseInt(m[3], 10) - 1);
             const sevStr = (m[4] || 'error').toLowerCase();
             const message = m[5].trim();
+            if (sevStr === 'note') continue;
             const severity = sevStr === 'warning'
               ? vscode.DiagnosticSeverity.Warning
               : vscode.DiagnosticSeverity.Error;
@@ -161,10 +180,16 @@ class HdlDiagnosticsManager {
             const range = new vscode.Range(lineIdx, colIdx, lineIdx, colIdx + 12);
             const diag = new vscode.Diagnostic(range, message, severity);
             diag.source = 'RTL Studio (ghdl)';
-            diags.push(diag);
+            if (!perFile.has(absFileOf)) perFile.set(absFileOf, []);
+            perFile.get(absFileOf).push(diag);
           }
-          this.collection.set(vscode.Uri.file(absFile), diags);
-          if (this.logger) this.logger.info(`ghdl lint finished for ${path.basename(filePath)} (${diags.length} diagnostic${diags.length === 1 ? '' : 's'})`);
+
+          let totalDiags = 0;
+          for (const [f, diags] of perFile.entries()) {
+            totalDiags += diags.length;
+            this.collection.set(vscode.Uri.file(f), diags);
+          }
+          if (this.logger) this.logger.info(`ghdl lint finished for ${path.basename(filePath)} (${totalDiags} diagnostic${totalDiags === 1 ? '' : 's'})`);
         } finally {
           this.onEnd();
         }
