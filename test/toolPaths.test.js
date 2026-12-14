@@ -93,3 +93,36 @@ test('buildToolEnv falls back to plain PATH prepend for non-suite directories', 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('ghdlYosysPluginPath is empty when the plugins dir does not exist', () => {
+  const root = makeFakeSuite();
+  try {
+    const yosysExe = path.join(root, 'bin', process.platform === 'win32' ? 'yosys.exe' : 'yosys');
+    assert.equal(toolPaths.ghdlYosysPluginPath(yosysExe), '');
+    assert.equal(toolPaths.ghdlYosysPluginPresent(yosysExe), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('ghdlYosysPluginPath finds the plugin under <suiteRoot>/share/yosys/plugins', () => {
+  const root = makeFakeSuite();
+  try {
+    const pluginsDir = path.join(root, 'share', 'yosys', 'plugins');
+    fs.mkdirSync(pluginsDir, { recursive: true });
+    const pluginName = process.platform === 'win32' ? 'ghdl.dll' : 'ghdl.so';
+    const pluginFile = path.join(pluginsDir, pluginName);
+    fs.writeFileSync(pluginFile, '# fake plugin\n');
+
+    const yosysExe = path.join(root, 'bin', process.platform === 'win32' ? 'yosys.exe' : 'yosys');
+    assert.equal(toolPaths.ghdlYosysPluginPath(yosysExe), pluginFile);
+    assert.equal(toolPaths.ghdlYosysPluginPresent(yosysExe), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('ghdlYosysPluginPath returns empty string for an empty/unusable yosys path', () => {
+  assert.equal(toolPaths.ghdlYosysPluginPath(''), '');
+  assert.equal(toolPaths.ghdlYosysPluginPresent(''), false);
+});

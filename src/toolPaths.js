@@ -83,6 +83,35 @@ function knownInstallDirs() {
 }
 
 /**
+ * Locate the Yosys GHDL plugin (`ghdl.so` / `ghdl.dll`) shipped with an OSS CAD
+ * Suite installation. The plugin lives under `<suiteRoot>/share/yosys/plugins`,
+ * where `<suiteRoot>` is the parent of the `bin` directory holding `yosys`.
+ *
+ * Returns the expected plugin path (whether or not it exists on disk), or '' when
+ * the layout cannot be determined.
+ */
+function ghdlYosysPluginPath(yosysPath) {
+  const binDir = binDirOf(yosysPath);
+  if (!binDir) return '';
+  const pluginsDir = path.join(path.dirname(binDir), 'share', 'yosys', 'plugins');
+  // Prefer the OS-native extension, but accept either (yosys reports `ghdl.so`
+  // even on Windows when the module is missing).
+  const names = process.platform === 'win32' ? ['ghdl.dll', 'ghdl.so'] : ['ghdl.so', 'ghdl.dll'];
+  for (const name of names) {
+    const candidate = path.join(pluginsDir, name);
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+    } catch (_) {}
+  }
+  return '';
+}
+
+/** True when the Yosys GHDL plugin is present for this yosys installation. */
+function ghdlYosysPluginPresent(yosysPath) {
+  return ghdlYosysPluginPath(yosysPath) !== '';
+}
+
+/**
  * Resolve the binary to invoke for `tool`.
  *
  * @param {string} tool             Tool name (yosys | slang | ghdl | dot).
@@ -252,6 +281,8 @@ module.exports = {
   binDirOf,
   getDefaultToolPath,
   knownInstallDirs,
+  ghdlYosysPluginPath,
+  ghdlYosysPluginPresent,
   resolveExecutableInPath,
   findOnPath,
   toolCandidates,

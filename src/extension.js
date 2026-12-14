@@ -14,7 +14,8 @@ const { RtlStudioLogger } = require('./logger');
 const {
   promptToolchainSetupIfNeeded,
   resolveEffectiveYosysPath,
-  runStandaloneToolInstaller
+  runStandaloneToolInstaller,
+  runFullToolchainInstall
 } = require('./toolchainInstaller');
 const toolPaths = require('./toolPaths');
 const settingsStore = require('./settingsStore');
@@ -1372,6 +1373,16 @@ function activate(context) {
         onConfigured: async () => {
           captureSettingsIntoFile(projectManager);
           configProvider.refresh();
+        }
+      });
+    }),
+    vscode.commands.registerCommand('rtlStudio.installAllDependencies', async () => {
+      await runFullToolchainInstall(context, {
+        logger,
+        onConfigured: async () => {
+          captureSettingsIntoFile(projectManager);
+          configProvider.refresh();
+          await runBackgroundIndex();
         }
       });
     })

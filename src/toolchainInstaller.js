@@ -258,83 +258,13 @@ async function runStandaloneToolInstaller(context, tool, { logger, onConfigured,
     logger.show(true);
   }
 
-  const runInstall = (progress, token) => new Promise((resolve, reject) => {
-    const cmd = isWin ? 'powershell.exe' : 'bash';
-    const child = spawn(cmd, args, { cwd: extRoot });
-    let stderrTail = '';
-    let discoveredPath = null;
-
-    const handleLines = (chunk, isErr) => {
-      const text = chunk.toString();
-      if (isErr) stderrTail = (stderrTail + text).slice(-600);
-
-      for (const rawLine of text.split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        if (logger) logger.raw(line);
-        if (line.startsWith(envKey)) {
-          discoveredPath = line.slice(envKey.length).trim();
-        } else if (progress && line.startsWith('[RTL Studio]')) {
-          progress.report({ message: line.replace('[RTL Studio]', '').trim() });
-        }
-      }
-    };
-
-    child.stdout.on('data', (d) => handleLines(d, false));
-    child.stderr.on('data', (d) => handleLines(d, true));
-
-    if (token && typeof token.onCancellationRequested === 'function') {
-      token.onCancellationRequested(() => {
-        try {
-          if (isWin && child.pid) {
-            try {
-              execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
-            } catch (_) {}
-          }
-          try { child.kill(); } catch (_) {}
-        } catch (_) {}
-        reject(new Error(`${label} installation cancelled by user.`));
-      });
-    }
-
-    child.on('error', (err) => reject(err));
-    child.on('close', (code) => {
-      if (code === 0 && discoveredPath) {
-        resolve(discoveredPath);
-      } else if (code === 0) {
-        const fallbackBin = path.join(targetDir, tool, 'bin', toolPaths.exeName(tool));
-        if (fs.existsSync(fallbackBin)) {
-          resolve(fallbackBin);
-        } else {
-          reject(new Error(`Installer finished but did not report ${envKey.slice(0, -1)}.`));
-        }
-      } else {
-        const detail = stderrTail.trim() ? ` (${stderrTail.trim().split(/\r?\n/).slice(-1)[0]})` : '';
-        reject(new Error(`${label} installer exited with code ${code}${detail}. See Output → RTL Studio.`));
-      }
-    });
-  });
-
   try {
-    const installedPath = typeof vscode.window.withProgress === 'function'
-      ? await vscode.window.withProgress(
-          {
-            location: (vscode.ProgressLocation && vscode.ProgressLocation.Notification) || 15,
-            title: `RTL Studio: Installing ${label} to ${targetDir}…`,
-            cancellable: true
-          },
-          runInstall
-        )
-      : await runInstall(null, null);
+    const installedPath = await runInstallerWithProgress(
+      `RTL Studio: Installing ${label} to ${targetDir}…`,
+      { cmd: isWin ? 'powershell.exe' : 'bash', args, cwd: extRoot, logger, envKey, label }
+    );
 
-    // Record the discovered location in Global Settings.
-    const cfg = vscode.workspace.getConfiguration('rtlStudio');
-    const settingKey = `${tool}Path`;
-    const target = (vscode.ConfigurationTarget && vscode.ConfigurationTarget.Global) || 1;
-    if (typeof cfg.update === 'function') {
-      await cfg.update(settingKey, installedPath, target);
-    }
-    if (logger) logger.info(`Recorded ${settingKey}=${installedPath} in Global Settings.`);
+    await updateToolPathSetting(tool, installedPath, logger);
     if (onConfigured) await onConfigured(installedPath);
     vscode.window.showInformationMessage(`RTL Studio ${label} installed and configured: ${installedPath}`);
     return installedPath;
@@ -371,6 +301,246 @@ async function promptInstallDirectory(tool) {
 }
 
 /**
+ * Low-level installer driver: spawn an installer script, stream its output to
+ * the Output channel and progress notification, and resolve with the tool path
+ * the script reports (or reject on failure / user cancellation).
+ *
+ * `envKey` is the `RTL_STUDIO_<TOOL>_PATH=` marker line the scripts emit.
+ */
+function spawnInstallerProcess({ cmd, args, cwd, logger, envKey, label, progress, token }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd });
+    let stderrTail = '';
+    let discoveredPath = null;
+
+    const handleLines = (chunk, isErr) => {
+      const text = chunk.toString();
+      if (isErr) stderrTail = (stderrTail + text).slice(-600);
+
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (logger) logger.raw(line);
+        if (envKey && line.startsWith(envKey)) {
+          discoveredPath = line.slice(envKey.length).trim();
+        } else if (progress && line.startsWith('[RTL Studio]')) {
+          progress.report({ message: line.replace('[RTL Studio]', '').trim() });
+        }
+      }
+    };
+
+    child.stdout.on('data', (d) => handleLines(d, false));
+    child.stderr.on('data', (d) => handleLines(d, true));
+
+    if (token && typeof token.onCancellationRequested === 'function') {
+      token.onCancellationRequested(() => {
+        try {
+          // On Windows the installer is a powershell.exe that spawns tar/code
+          // children; kill the whole tree so nothing keeps running.
+          if (process.platform === 'win32' && child.pid) {
+            try {
+              execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+            } catch (_) {}
+          }
+          try { child.kill(); } catch (_) {}
+        } catch (_) {}
+        reject(new Error(`${label} installation cancelled by user.`));
+      });
+    }
+
+    child.on('error', (err) => reject(err));
+    child.on('close', (code) => {
+      if (code === 0 && discoveredPath) {
+        resolve(discoveredPath);
+      } else if (code === 0) {
+        reject(new Error(`${label} installer finished without reporting ${envKey ? envKey.slice(0, -1) : 'a tool path'}.`));
+      } else {
+        const detail = stderrTail.trim() ? ` (${stderrTail.trim().split(/\r?\n/).slice(-1)[0]})` : '';
+        reject(new Error(`${label} installer exited with code ${code}${detail}. See Output → RTL Studio.`));
+      }
+    });
+  });
+}
+
+/** Run an installer script inside a VS Code progress notification. */
+async function runInstallerWithProgress(title, spawnOptions) {
+  if (typeof vscode.window.withProgress === 'function') {
+    return vscode.window.withProgress(
+      {
+        location: (vscode.ProgressLocation && vscode.ProgressLocation.Notification) || 15,
+        title,
+        cancellable: true
+      },
+      (progress, token) => spawnInstallerProcess({ ...spawnOptions, progress, token })
+    );
+  }
+  return spawnInstallerProcess(spawnOptions);
+}
+
+/** Record a tool path in the matching `rtlStudio.<tool>Path` Global Setting. */
+async function updateToolPathSetting(tool, toolPath, logger) {
+  if (!toolPath) return;
+  const cfg = vscode.workspace.getConfiguration('rtlStudio');
+  const key = `${tool}Path`;
+  const target = (vscode.ConfigurationTarget && vscode.ConfigurationTarget.Global) || 1;
+  if (typeof cfg.update === 'function') {
+    await cfg.update(key, toolPath, target);
+  }
+  if (logger) logger.info(`Recorded ${key}=${toolPath} in Global Settings.`);
+}
+
+/** True when `bin` runs successfully with the tool's version flag. */
+function isToolRunnable(bin, tool) {
+  return new Promise((resolve) => {
+    if (!bin || !fs.existsSync(bin)) { resolve(false); return; }
+    const args = tool === 'ghdl' ? ['--version'] : ['-V'];
+    execFile(bin, args, { timeout: 8000, env: toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(bin) }) }, (err) => {
+      resolve(!err);
+    });
+  });
+}
+
+/**
+ * Locate an already-installed, runnable binary for `tool` by probing the
+ * configured setting, the yosys sibling directory, well-known install locations,
+ * and PATH. Returns the absolute path, or '' when nothing was found.
+ */
+async function findInstalledTool(tool, yosysHint) {
+  const cfg = vscode.workspace.getConfiguration('rtlStudio');
+  const configured = cfg.get(`${tool}Path`, '') || '';
+  const exe = toolPaths.exeName(tool);
+  const seen = new Set();
+  const candidates = [];
+  const push = (value) => {
+    if (value && !seen.has(value)) { seen.add(value); candidates.push(value); }
+  };
+
+  const fromSetting = toolPaths.resolveExecutableInPath(tool, configured);
+  if (fromSetting) push(fromSetting);
+  if (yosysHint) {
+    const sibling = toolPaths.binDirOf(toolPaths.resolveExecutableInPath('yosys', yosysHint));
+    if (sibling) push(path.join(sibling, exe));
+  }
+  for (const dir of toolPaths.knownInstallDirs()) push(path.join(dir, exe));
+
+  for (const cand of candidates) {
+    if (await isToolRunnable(cand, tool)) return cand;
+  }
+  const onPath = toolPaths.findOnPath(tool);
+  if (onPath && await isToolRunnable(onPath, tool)) return onPath;
+  return '';
+}
+
+/**
+ * Ask the user whether to reinstall an already-installed tool.
+ * @returns {Promise<'reinstall'|'skip'|'abort'>}
+ */
+async function promptReinstallIfNeeded(tool, label, existingPath, logger) {
+  const choice = await vscode.window.showWarningMessage(
+    `${label} is already installed (${existingPath}). Reinstall it?`,
+    {
+      detail: 'Choose "Reinstall" to download and install it again, or "Skip" to keep the current installation.'
+    },
+    'Reinstall',
+    'Skip'
+  );
+  if (!choice) return 'abort';
+  return choice === 'Reinstall' ? 'reinstall' : 'skip';
+}
+
+/**
+ * Orchestrated dependency installation: runs every installer script in turn —
+ * OSS CAD Suite (yosys/slang), GHDL, then Graphviz — into one selected directory.
+ *
+ * Before each step the tool is checked for an existing runnable installation; if
+ * one is found the user is asked whether to reinstall it or keep it. Steps the
+ * user skips are left untouched. Each step reports its discovered path into the
+ * matching `rtlStudio.*Path` Global Setting.
+ */
+async function runFullToolchainInstall(context, { logger, onConfigured } = {}) {
+  const extRoot = context && context.extensionUri ? context.extensionUri.fsPath : path.resolve(__dirname, '..');
+  const isWin = process.platform === 'win32';
+
+  const targetDir = await promptInstallDirectory();
+  if (!targetDir) {
+    if (logger) logger.warn('Dependency installation cancelled before selecting directory.');
+    return null;
+  }
+
+  const steps = [
+    { tool: 'yosys', label: 'OSS CAD Suite', script: 'install-deps', envKey: 'RTL_STUDIO_YOSYS_PATH=' },
+    { tool: 'ghdl', label: 'GHDL', script: 'install-ghdl', envKey: 'RTL_STUDIO_GHDL_PATH=' },
+    { tool: 'dot', label: 'Graphviz', script: 'install-dot', envKey: 'RTL_STUDIO_DOT_PATH=' }
+  ];
+
+  const results = {};
+  for (const step of steps) {
+    const scriptName = isWin ? `${step.script}.ps1` : `${step.script}.sh`;
+    const scriptPath = path.join(extRoot, 'scripts', scriptName);
+    if (!fs.existsSync(scriptPath)) {
+      if (logger) logger.warn(`Installer script not found: ${scriptPath}`);
+      continue;
+    }
+
+    // Check for an existing runnable installation and ask before overwriting it.
+    const existing = await findInstalledTool(step.tool, results.yosys);
+    let force = false;
+    if (existing) {
+      const action = await promptReinstallIfNeeded(step.tool, step.label, existing, logger);
+      if (action === 'abort') {
+        if (logger) logger.warn(`Dependency installation stopped by user at ${step.label}.`);
+        return null;
+      }
+      if (action === 'skip') {
+        if (logger) logger.info(`Skipping ${step.label} (already installed at ${existing}).`);
+        results[step.tool] = existing;
+        continue;
+      }
+      force = true;
+    }
+
+    const args = isWin
+      ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-InstallDir', targetDir]
+      : [scriptPath, targetDir];
+    if (force) args.push(isWin ? '-Force' : '--force');
+
+    const cmd = isWin ? 'powershell.exe' : 'bash';
+    if (logger) {
+      logger.info(`Installing ${step.label} into ${targetDir}...`);
+      logger.cmd(cmd, args, extRoot);
+      logger.show(true);
+    }
+
+    try {
+      const discovered = await runInstallerWithProgress(
+        `RTL Studio: Installing ${step.label} to ${targetDir}…`,
+        { cmd, args, cwd: extRoot, logger, envKey: step.envKey, label: step.label }
+      );
+      results[step.tool] = discovered;
+      if (step.tool === 'yosys') {
+        // The suite also provides slang; record every tool it ships.
+        await saveDetectedToolchainPaths(discovered, { logger, overwrite: true });
+      } else {
+        await updateToolPathSetting(step.tool, discovered, logger);
+      }
+      if (onConfigured) await onConfigured(discovered);
+      if (logger) logger.info(`${step.label} installed: ${discovered}`);
+    } catch (err) {
+      if (logger) logger.error(`${step.label} installation failed: ${err.message}`);
+      vscode.window.showErrorMessage(`RTL Studio ${step.label} installation failed: ${err.message}`);
+      return null;
+    }
+  }
+
+  const summary = steps
+    .filter(s => results[s.tool])
+    .map(s => `${s.label}: ${results[s.tool]}`)
+    .join('\n');
+  vscode.window.showInformationMessage(`RTL Studio dependencies installed and configured:\n${summary}`);
+  return results.yosys || '';
+}
+
+/**
  * Run scripts/install-deps.sh (macOS/Linux) or scripts/install-deps.ps1 (Windows)
  * into the user's selected directory (defaulting to their home directory),
  * with live progress and Output channel logging, then configure rtlSchematic.yosysPath.
@@ -402,75 +572,11 @@ async function runAutomatedInstaller(context, { logger, onConfigured, installDir
     logger.show(true);
   }
 
-  const runInstall = (progress, token) => new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd: extRoot });
-    let stderrTail = '';
-    let discoveredYosys = null;
-
-    const handleLines = (chunk, isErr) => {
-      const text = chunk.toString();
-      if (isErr) stderrTail = (stderrTail + text).slice(-600);
-
-      for (const rawLine of text.split(/\r?\n/)) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        if (logger) logger.raw(line);
-        if (line.startsWith('RTL_STUDIO_YOSYS_PATH=')) {
-          discoveredYosys = line.slice('RTL_STUDIO_YOSYS_PATH='.length).trim();
-        } else if (progress && line.startsWith('[RTL Studio]')) {
-          progress.report({ message: line.replace('[RTL Studio]', '').trim() });
-        }
-      }
-    };
-
-    child.stdout.on('data', (d) => handleLines(d, false));
-    child.stderr.on('data', (d) => handleLines(d, true));
-
-    if (token && typeof token.onCancellationRequested === 'function') {
-      token.onCancellationRequested(() => {
-        try {
-          // On Windows the installer is a powershell.exe that spawns tar/code
-          // children; kill the whole tree so nothing keeps running.
-          if (isWin && child.pid) {
-            try {
-              execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
-            } catch (_) {}
-          }
-          try { child.kill(); } catch (_) {}
-        } catch (_) {}
-        reject(new Error('Dependency installation cancelled by user.'));
-      });
-    }
-
-    child.on('error', (err) => reject(err));
-    child.on('close', (code) => {
-      if (code === 0 && discoveredYosys) {
-        resolve(discoveredYosys);
-      } else if (code === 0) {
-        const fallbackBin = path.join(targetDir, 'oss-cad-suite', 'bin', isWin ? 'yosys.exe' : 'yosys');
-        if (fs.existsSync(fallbackBin)) {
-          resolve(fallbackBin);
-        } else {
-          reject(new Error('Installer finished but did not report RTL_STUDIO_YOSYS_PATH.'));
-        }
-      } else {
-        const detail = stderrTail.trim() ? ` (${stderrTail.trim().split(/\r?\n/).slice(-1)[0]})` : '';
-        reject(new Error(`Installer exited with code ${code}${detail}. See Output → RTL Studio.`));
-      }
-    });
-  });
-
   try {
-    const installedYosys = typeof vscode.window.withProgress === 'function'
-      ? await vscode.window.withProgress(
-          {
-            location: (vscode.ProgressLocation && vscode.ProgressLocation.Notification) || 15,
-            title: `RTL Studio: Installing OSS CAD Suite to ${targetDir}…`,
-            cancellable: true
-          },
-          runInstall
-        )
-      : await runInstall(null, null);
+    const installedYosys = await runInstallerWithProgress(
+      `RTL Studio: Installing OSS CAD Suite to ${targetDir}…`,
+      { cmd, args, cwd: extRoot, logger, envKey: 'RTL_STUDIO_YOSYS_PATH=', label: 'OSS CAD Suite' }
+    );
 
     await saveDetectedToolchainPaths(installedYosys, { logger, overwrite: true });
     if (logger) logger.info(`Configured toolchain from ${installedYosys}`);
@@ -550,7 +656,8 @@ async function promptToolchainSetupIfNeeded(context, { getYosysPath, logger, onC
     if (context && context.globalState) {
       await context.globalState.update('rtlStudio.toolchainPromptDismissed', false);
     }
-    const yosysPath = await runAutomatedInstaller(context, { logger, onConfigured });
+    // Run the full dependency install: OSS CAD Suite, then GHDL, then Graphviz.
+    const yosysPath = await runFullToolchainInstall(context, { logger, onConfigured });
     return { status: yosysPath ? 'installed' : 'failed', yosysPath };
   }
 
@@ -580,6 +687,7 @@ module.exports = {
   saveDetectedToolchainPaths,
   promptInstallDirectory,
   runAutomatedInstaller,
+  runFullToolchainInstall,
   runStandaloneToolInstaller,
   promptLocateExisting,
   promptToolchainSetupIfNeeded

@@ -44,10 +44,14 @@ RTL Studio relies on open-source HDL tools from the **YosysHQ OSS CAD Suite** fo
 | — `dot` (Graphviz) | Not bundled in the latest suite — install separately with `scripts/install-dot.{ps1,sh}` (pinned **16.1.2**) or from `PATH` | Landscape (`rankdir=LR`) schematic graph layout |
 | — `ghdl` (VHDL prerequisite) | Not bundled in the latest suite — install separately with `scripts/install-ghdl.{ps1,sh}` (pinned **6.1.0**) or from `PATH` | Required for VHDL (`--std=08`) linting, testbench checks, and `yosys -m ghdl` VHDL schematics |
 
-### Automated Dependency Installation (OSS CAD Suite & VaporView)
+> **Note:** The Yosys GHDL plugin (`ghdl.so`) is only shipped by the OSS CAD Suite for `linux-x64` and `darwin-arm64`. On Windows, `yosys -m ghdl` is unavailable, so VHDL schematics use RTLStudio's structural elaboration fallback. The **Verify Setup** check reports this as informational rather than an error.
+
+### Automated Dependency Installation (OSS CAD Suite, GHDL, Graphviz & VaporView)
 On first launch, RTLStudio checks whether `yosys` is already installed (configured path, `~/oss-cad-suite/bin/yosys`, `PATH`, or standard locations). If not found, it prompts you to either:
-- **Install Dependencies** — asks you to pick an installation folder (defaulting to your home directory, e.g., `/home/<username>` on Linux or `/Users/<username>` on macOS), runs the bundled installer (`scripts/install-deps.sh` or `scripts/install-deps.ps1`) to download the latest [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build/releases) into `<selected-dir>/oss-cad-suite`, and sets `rtlStudio.yosysPath` automatically.
+- **Install Dependencies** — asks you to pick an installation folder (defaulting to your home directory, e.g., `/home/<username>` on Linux or `/Users/<username>` on macOS), then runs the bundled installers **in order** — OSS CAD Suite (`scripts/install-deps.*`), GHDL (`scripts/install-ghdl.*`), and Graphviz (`scripts/install-dot.*`) — and records each tool path automatically. Before each step, RTLStudio checks whether that tool is already installed; if it is, you are asked whether to **Reinstall** it or **Skip** it, so a working installation is never overwritten without your consent.
 - **Locate Existing...** — lets you select an existing `oss-cad-suite` folder or `yosys` binary on disk.
+
+The same orchestrated flow is available from the sidebar (**Install All Dependencies**) and the Command Palette (**RTLStudio: Install All Dependencies**).
 
 You can also run the installer scripts directly from a terminal:
 ```bash

@@ -366,18 +366,35 @@ async function verifyToolchainSetup() {
   });
   const yosysPath = resolveEffectiveYosysPath(toolchain.yosys);
   const suiteEnv = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(yosysPath) });
+  const ghdlPlugin = toolPaths.ghdlYosysPluginPath(yosysPath);
   const checks = [
     { name: 'yosys', path: yosysPath, args: ['-V'], env: suiteEnv },
     { name: 'slang', path: toolPaths.resolveToolPath('slang', toolchain.slang, yosysPath), args: ['--version'], env: suiteEnv },
     { name: 'dot (Graphviz)', path: toolPaths.resolveToolPath('dot', toolchain.dot, yosysPath), args: ['-V'], env: suiteEnv },
-    { name: 'ghdl (VHDL)', path: toolPaths.resolveToolPath('ghdl', toolchain.ghdl, yosysPath), args: ['--version'], env: suiteEnv },
-    { name: 'yosys -m ghdl (VHDL schematics)', path: yosysPath, args: ['-m', 'ghdl', '-p', 'help ghdl'], env: suiteEnv }
+    { name: 'ghdl (VHDL)', path: toolPaths.resolveToolPath('ghdl', toolchain.ghdl, yosysPath), args: ['--version'], env: suiteEnv }
   ];
   const results = [];
   for (const c of checks) {
     const res = await checkToolVersion(c.path, c.args, c.env);
-    results.push({ name: c.name, ok: res.ok, version: res.ok && c.name.includes('yosys -m ghdl') ? 'Ready' : res.version });
+    results.push({ name: c.name, ok: res.ok, version: res.version });
   }
+
+  // The Yosys GHDL plugin (`ghdl.so`) is only shipped by the OSS CAD Suite for
+  // linux-x64 and darwin-arm64 — never for Windows. When it is absent, VHDL
+  // schematics fall back to a structural elaboration, so this is informational
+  // rather than a hard failure.
+  if (ghdlPlugin) {
+    const res = await checkToolVersion(yosysPath, ['-m', 'ghdl', '-p', 'help ghdl'], suiteEnv);
+    results.push({ name: 'yosys -m ghdl (VHDL schematics)', ok: res.ok, version: res.ok ? 'Ready' : res.version });
+  } else {
+    results.push({
+      name: 'yosys -m ghdl (VHDL schematics)',
+      ok: false,
+      status: 'info',
+      version: 'Plugin not shipped for this platform — structural VHDL fallback used'
+    });
+  }
+
   if (vscode.extensions && typeof vscode.extensions.getExtension === 'function') {
     const vv = vscode.extensions.getExtension('lramseyer.vaporview');
     results.push({
@@ -486,6 +503,8 @@ class ConfigurationWebviewProvider {
         webviewView.webview.postMessage({ type: 'verifyResults', results });
       } else if (msg.type === 'setupToolchain') {
         await vscode.commands.executeCommand('rtlStudio.setupToolchain');
+      } else if (msg.type === 'installAllDependencies') {
+        await vscode.commands.executeCommand('rtlStudio.installAllDependencies');
       } else if (msg.type === 'installGhdl') {
         await vscode.commands.executeCommand('rtlStudio.installGhdl');
       } else if (msg.type === 'installGraphviz') {
@@ -528,11 +547,13 @@ class ConfigurationWebviewProvider {
   .chk { display: flex; justify-content: space-between; padding: 2px 0; gap: 6px; }
   .ok { color: #3fb950; font-weight: 600; }
   .fail { color: #f85149; font-weight: 600; }
+  .info { color: #d29922; font-weight: 600; }
   .ver { color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
 </style>
 </head>
 <body>
   <button class="primary" id="btnSetupToolchain">Install / Locate Toolchain</button>
+  <button class="primary" id="btnInstallAll">Install All Dependencies</button>
   <button class="primary" id="btnInstallGhdl">Install GHDL (pinned release)</button>
   <button class="primary" id="btnInstallGraphviz">Install Graphviz dot (pinned release)</button>
   <button class="primary" id="btnVerify">Verify Setup</button>
@@ -548,6 +569,7 @@ class ConfigurationWebviewProvider {
   const $ = id => document.getElementById(id);
 
   $('btnSetupToolchain').onclick = () => vscode.postMessage({ type: 'setupToolchain' });
+  $('btnInstallAll').onclick = () => vscode.postMessage({ type: 'installAllDependencies' });
   $('btnInstallGhdl').onclick = () => vscode.postMessage({ type: 'installGhdl' });
   $('btnInstallGraphviz').onclick = () => vscode.postMessage({ type: 'installGraphviz' });
   $('btnCheckUpdates').onclick = () => vscode.postMessage({ type: 'checkUpdates' });
@@ -566,9 +588,11 @@ class ConfigurationWebviewProvider {
     if (msg.type === 'verifyResults') {
       const box = $('verifyBox');
       box.style.display = 'block';
-      box.innerHTML = msg.results.map(r =>
-        '<div class="chk"><span class="' + (r.ok ? 'ok' : 'fail') + '">' + (r.ok ? '✓ ' : '✗ ') + r.name + '</span><span class="ver" title="' + r.version + '">' + r.version + '</span></div>'
-      ).join('');
+      box.innerHTML = msg.results.map(r => {
+        const cls = r.status === 'info' ? 'info' : (r.ok ? 'ok' : 'fail');
+        const mark = r.status === 'info' ? '•' : (r.ok ? '✓ ' : '✗ ');
+        return '<div class="chk"><span class="' + cls + '">' + mark + r.name + '</span><span class="ver" title="' + r.version + '">' + r.version + '</span></div>';
+      }).join('');
     }
   });
 
