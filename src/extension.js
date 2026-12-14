@@ -11,7 +11,11 @@ const { HdlDiagnosticsManager } = require('./hdlDiagnostics');
 const { HdlHierarchyProvider } = require('./hdlHierarchyView');
 const { RtlProjectManager } = require('./projectManager');
 const { RtlStudioLogger } = require('./logger');
-const { promptToolchainSetupIfNeeded, resolveEffectiveYosysPath } = require('./toolchainInstaller');
+const {
+  promptToolchainSetupIfNeeded,
+  resolveEffectiveYosysPath,
+  runStandaloneToolInstaller
+} = require('./toolchainInstaller');
 const toolPaths = require('./toolPaths');
 const settingsStore = require('./settingsStore');
 const {
@@ -1352,6 +1356,24 @@ function activate(context) {
     }),
     vscode.commands.registerCommand('rtlStudio.checkForUpdates', async () => {
       await checkForUpdates(context, { logger, force: true });
+    }),
+    vscode.commands.registerCommand('rtlStudio.installGhdl', async () => {
+      await runStandaloneToolInstaller(context, 'ghdl', {
+        logger,
+        onConfigured: async () => {
+          captureSettingsIntoFile(projectManager);
+          configProvider.refresh();
+        }
+      });
+    }),
+    vscode.commands.registerCommand('rtlStudio.installGraphviz', async () => {
+      await runStandaloneToolInstaller(context, 'dot', {
+        logger,
+        onConfigured: async () => {
+          captureSettingsIntoFile(projectManager);
+          configProvider.refresh();
+        }
+      });
     })
   ];
 

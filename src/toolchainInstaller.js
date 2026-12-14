@@ -205,20 +205,166 @@ async function saveDetectedToolchainPaths(yosysPath, { logger, overwrite = false
 }
 
 /**
+ * Run one of the standalone tool installers (scripts/install-ghdl.* or
+ * scripts/install-dot.*) into the user's selected directory, with live progress
+ * and Output channel logging, then record the discovered tool path in Global
+ * Settings (`rtlStudio.ghdlPath` / `rtlStudio.dotPath`).
+ *
+ * The tools are pinned to a specific release inside each installer script, so a
+ * release can be tested before it becomes the default users download. Override
+ * the pinned version via the installer's `--ghdl-version` / `--graphviz-version`
+ * argument when testing a candidate build.
+ *
+ * @param {object} context Extension context (for extensionUri / globalState).
+ * @param {string} tool 'ghdl' or 'dot'.
+ * @param {object} opts { logger, onConfigured, installDir, toolVersion }.
+ * @returns {Promise<string|null>} Installed tool binary path, or null on failure/cancel.
+ */
+async function runStandaloneToolInstaller(context, tool, { logger, onConfigured, installDir, toolVersion } = {}) {
+  if (tool !== 'ghdl' && tool !== 'dot') {
+    vscode.window.showErrorMessage(`Unsupported tool for the standalone installer: ${tool}`);
+    return null;
+  }
+
+  const extRoot = context && context.extensionUri ? context.extensionUri.fsPath : path.resolve(__dirname, '..');
+  const isWin = process.platform === 'win32';
+  const scriptName = isWin ? `install-${tool}.ps1` : `install-${tool}.sh`;
+  const scriptPath = path.join(extRoot, 'scripts', scriptName);
+
+  if (!fs.existsSync(scriptPath)) {
+    vscode.window.showErrorMessage(`Installer script not found: ${scriptPath}`);
+    return null;
+  }
+
+  const targetDir = installDir || (await promptInstallDirectory(tool));
+  if (!targetDir) {
+    if (logger) logger.warn(`${tool} installation cancelled before selecting directory.`);
+    return null;
+  }
+
+  const args = isWin
+    ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-InstallDir', targetDir]
+    : [scriptPath, targetDir];
+  if (toolVersion) {
+    args.push(isWin ? `-${tool === 'ghdl' ? 'Ghdl' : 'Graphviz'}Version` : `--${tool === 'ghdl' ? 'ghdl' : 'graphviz'}-version`, toolVersion);
+  }
+
+  const label = tool === 'ghdl' ? 'GHDL' : 'Graphviz (dot)';
+  const envKey = `RTL_STUDIO_${tool.toUpperCase()}_PATH=`;
+
+  if (logger) {
+    logger.info(`Installing ${label} into ${targetDir}...`);
+    logger.cmd(isWin ? 'powershell.exe' : 'bash', args, extRoot);
+    logger.show(true);
+  }
+
+  const runInstall = (progress, token) => new Promise((resolve, reject) => {
+    const cmd = isWin ? 'powershell.exe' : 'bash';
+    const child = spawn(cmd, args, { cwd: extRoot });
+    let stderrTail = '';
+    let discoveredPath = null;
+
+    const handleLines = (chunk, isErr) => {
+      const text = chunk.toString();
+      if (isErr) stderrTail = (stderrTail + text).slice(-600);
+
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        if (logger) logger.raw(line);
+        if (line.startsWith(envKey)) {
+          discoveredPath = line.slice(envKey.length).trim();
+        } else if (progress && line.startsWith('[RTL Studio]')) {
+          progress.report({ message: line.replace('[RTL Studio]', '').trim() });
+        }
+      }
+    };
+
+    child.stdout.on('data', (d) => handleLines(d, false));
+    child.stderr.on('data', (d) => handleLines(d, true));
+
+    if (token && typeof token.onCancellationRequested === 'function') {
+      token.onCancellationRequested(() => {
+        try {
+          if (isWin && child.pid) {
+            try {
+              execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+            } catch (_) {}
+          }
+          try { child.kill(); } catch (_) {}
+        } catch (_) {}
+        reject(new Error(`${label} installation cancelled by user.`));
+      });
+    }
+
+    child.on('error', (err) => reject(err));
+    child.on('close', (code) => {
+      if (code === 0 && discoveredPath) {
+        resolve(discoveredPath);
+      } else if (code === 0) {
+        const fallbackBin = path.join(targetDir, tool, 'bin', toolPaths.exeName(tool));
+        if (fs.existsSync(fallbackBin)) {
+          resolve(fallbackBin);
+        } else {
+          reject(new Error(`Installer finished but did not report ${envKey.slice(0, -1)}.`));
+        }
+      } else {
+        const detail = stderrTail.trim() ? ` (${stderrTail.trim().split(/\r?\n/).slice(-1)[0]})` : '';
+        reject(new Error(`${label} installer exited with code ${code}${detail}. See Output → RTL Studio.`));
+      }
+    });
+  });
+
+  try {
+    const installedPath = typeof vscode.window.withProgress === 'function'
+      ? await vscode.window.withProgress(
+          {
+            location: (vscode.ProgressLocation && vscode.ProgressLocation.Notification) || 15,
+            title: `RTL Studio: Installing ${label} to ${targetDir}…`,
+            cancellable: true
+          },
+          runInstall
+        )
+      : await runInstall(null, null);
+
+    // Record the discovered location in Global Settings.
+    const cfg = vscode.workspace.getConfiguration('rtlStudio');
+    const settingKey = `${tool}Path`;
+    const target = (vscode.ConfigurationTarget && vscode.ConfigurationTarget.Global) || 1;
+    if (typeof cfg.update === 'function') {
+      await cfg.update(settingKey, installedPath, target);
+    }
+    if (logger) logger.info(`Recorded ${settingKey}=${installedPath} in Global Settings.`);
+    if (onConfigured) await onConfigured(installedPath);
+    vscode.window.showInformationMessage(`RTL Studio ${label} installed and configured: ${installedPath}`);
+    return installedPath;
+  } catch (err) {
+    if (logger) logger.error(err.message);
+    vscode.window.showErrorMessage(`RTL Studio ${label} installation failed: ${err.message}`);
+    return null;
+  }
+}
+
+/**
  * Ask the user to select the installation directory (defaulting to their home directory).
  */
-async function promptInstallDirectory() {
+async function promptInstallDirectory(tool) {
   const defaultDir = os.homedir();
   if (typeof vscode.window.showOpenDialog !== 'function') {
     return defaultDir;
   }
+  const label = tool === 'ghdl' ? 'GHDL' : 'Graphviz';
   const picked = await vscode.window.showOpenDialog({
     defaultUri: vscode.Uri.file(defaultDir),
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: false,
-    openLabel: 'Install OSS CAD Suite Here',
-    title: 'Select directory to install OSS CAD Suite (creates oss-cad-suite/ inside)'
+    openLabel: tool
+      ? `Install ${label} Here`
+      : 'Install OSS CAD Suite Here',
+    title: tool
+      ? `Select directory to install ${label} (creates ${tool}/ inside)`
+      : 'Select directory to install OSS CAD Suite (creates oss-cad-suite/ inside)'
   });
   if (!picked || !picked[0]) return null;
   return picked[0].fsPath;
@@ -434,6 +580,7 @@ module.exports = {
   saveDetectedToolchainPaths,
   promptInstallDirectory,
   runAutomatedInstaller,
+  runStandaloneToolInstaller,
   promptLocateExisting,
   promptToolchainSetupIfNeeded
 };
