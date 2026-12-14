@@ -13,9 +13,7 @@ const { RtlProjectManager } = require('./projectManager');
 const { RtlStudioLogger } = require('./logger');
 const {
   promptToolchainSetupIfNeeded,
-  resolveEffectiveYosysPath,
-  runStandaloneToolInstaller,
-  runFullToolchainInstall
+  resolveEffectiveYosysPath
 } = require('./toolchainInstaller');
 const toolPaths = require('./toolPaths');
 const settingsStore = require('./settingsStore');
@@ -1357,34 +1355,6 @@ function activate(context) {
     }),
     vscode.commands.registerCommand('rtlStudio.checkForUpdates', async () => {
       await checkForUpdates(context, { logger, force: true });
-    }),
-    vscode.commands.registerCommand('rtlStudio.installGhdl', async () => {
-      await runStandaloneToolInstaller(context, 'ghdl', {
-        logger,
-        onConfigured: async () => {
-          captureSettingsIntoFile(projectManager);
-          configProvider.refresh();
-        }
-      });
-    }),
-    vscode.commands.registerCommand('rtlStudio.installGraphviz', async () => {
-      await runStandaloneToolInstaller(context, 'dot', {
-        logger,
-        onConfigured: async () => {
-          captureSettingsIntoFile(projectManager);
-          configProvider.refresh();
-        }
-      });
-    }),
-    vscode.commands.registerCommand('rtlStudio.installAllDependencies', async () => {
-      await runFullToolchainInstall(context, {
-        logger,
-        onConfigured: async () => {
-          captureSettingsIntoFile(projectManager);
-          configProvider.refresh();
-          await runBackgroundIndex();
-        }
-      });
     })
   ];
 

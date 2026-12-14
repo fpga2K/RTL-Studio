@@ -51,7 +51,7 @@ On first launch, RTLStudio checks whether `yosys` is already installed (configur
 - **Install Dependencies** — asks you to pick an installation folder (defaulting to your home directory, e.g., `/home/<username>` on Linux or `/Users/<username>` on macOS), then runs the bundled installers **in order** — OSS CAD Suite (`scripts/install-deps.*`), GHDL (`scripts/install-ghdl.*`), and Graphviz (`scripts/install-dot.*`) — and records each tool path automatically. Before each step, RTLStudio checks whether that tool is already installed; if it is, you are asked whether to **Reinstall** it or **Skip** it, so a working installation is never overwritten without your consent.
 - **Locate Existing...** — lets you select an existing `oss-cad-suite` folder or `yosys` binary on disk.
 
-The same orchestrated flow is available from the sidebar (**Install All Dependencies**) and the Command Palette (**RTLStudio: Install All Dependencies**).
+The same orchestrated flow is available from the sidebar (**Install / Locate Toolchain**).
 
 You can also run the installer scripts directly from a terminal:
 ```bash
@@ -86,13 +86,12 @@ powershell -ExecutionPolicy Bypass -File scripts\install-dot.ps1 -GraphvizVersio
 
 The installers print the installed binary location (`RTL_STUDIO_GHDL_PATH=` /
 `RTL_STUDIO_DOT_PATH=`) and RTLStudio records it in the `rtlStudio.ghdlPath` /
-`rtlStudio.dotPath` Global Settings. The same commands are available from the
-sidebar (**Install GHDL** / **Install Graphviz dot**) and the Command Palette
-(**RTLStudio: Install GHDL (pinned release)** / **RTLStudio: Install Graphviz dot
-(pinned release)**). On macOS/Linux, Graphviz is built from the pinned source
-tarball; if no build tooling is available the installer falls back to the system
-package manager (which does not honor the pinned version). macOS x86_64 has no
-official GHDL release asset and falls back to Homebrew.
+`rtlStudio.dotPath` Global Settings. They are invoked automatically as part of
+the orchestrated **Install / Locate Toolchain** flow. On macOS/Linux, Graphviz is
+built from the pinned source tarball; if no build tooling is available the
+installer falls back to the system package manager (which does not honor the
+pinned version). macOS x86_64 has no official GHDL release asset and falls back
+to Homebrew.
 
 ### Installing VaporView (Waveform Viewer)
 Install via VS Code Extensions Marketplace (`lramseyer.vaporview`) or command line:

@@ -503,12 +503,6 @@ class ConfigurationWebviewProvider {
         webviewView.webview.postMessage({ type: 'verifyResults', results });
       } else if (msg.type === 'setupToolchain') {
         await vscode.commands.executeCommand('rtlStudio.setupToolchain');
-      } else if (msg.type === 'installAllDependencies') {
-        await vscode.commands.executeCommand('rtlStudio.installAllDependencies');
-      } else if (msg.type === 'installGhdl') {
-        await vscode.commands.executeCommand('rtlStudio.installGhdl');
-      } else if (msg.type === 'installGraphviz') {
-        await vscode.commands.executeCommand('rtlStudio.installGraphviz');
       } else if (msg.type === 'checkUpdates') {
         await vscode.commands.executeCommand('rtlStudio.checkForUpdates');
       } else if (msg.type === 'openGlobalSettings') {
@@ -553,9 +547,6 @@ class ConfigurationWebviewProvider {
 </head>
 <body>
   <button class="primary" id="btnSetupToolchain">Install / Locate Toolchain</button>
-  <button class="primary" id="btnInstallAll">Install All Dependencies</button>
-  <button class="primary" id="btnInstallGhdl">Install GHDL (pinned release)</button>
-  <button class="primary" id="btnInstallGraphviz">Install Graphviz dot (pinned release)</button>
   <button class="primary" id="btnVerify">Verify Setup</button>
   <div id="verifyBox"></div>
   <button class="primary" id="btnCheckUpdates">Check for Updates (GitHub)</button>
@@ -569,9 +560,6 @@ class ConfigurationWebviewProvider {
   const $ = id => document.getElementById(id);
 
   $('btnSetupToolchain').onclick = () => vscode.postMessage({ type: 'setupToolchain' });
-  $('btnInstallAll').onclick = () => vscode.postMessage({ type: 'installAllDependencies' });
-  $('btnInstallGhdl').onclick = () => vscode.postMessage({ type: 'installGhdl' });
-  $('btnInstallGraphviz').onclick = () => vscode.postMessage({ type: 'installGraphviz' });
   $('btnCheckUpdates').onclick = () => vscode.postMessage({ type: 'checkUpdates' });
   $('btnVerify').onclick = () => {
     $('verifyBox').style.display = 'block';

@@ -2,7 +2,7 @@
   "name": "rtl-studio",
   "displayName": "RTLStudio",
   "description": "VHDL-2019, Verilog-2005, and SystemVerilog-2023 syntax highlighting, code navigation, real-time slang/ghdl linting, design hierarchy, and interactive RTL/testbench diagrams.",
-  "version": "0.8.27",
+  "version": "0.8.28",
   "publisher": "2siliconai",
   "repository": {
     "type": "git",
@@ -36,10 +36,7 @@
     "onView:rtlStudio.projectsView",
     "onView:rtlStudio.filesView",
     "onView:rtlStudio.configurationView",
-    "onCommand:rtlStudio.openSidebar",
-    "onCommand:rtlStudio.installGhdl",
-    "onCommand:rtlStudio.installGraphviz",
-    "onCommand:rtlStudio.installAllDependencies"
+    "onCommand:rtlStudio.openSidebar"
   ],
   "main": "./src/extension.js",
   "contributes": {
@@ -296,21 +293,6 @@
         "command": "rtlStudio.checkForUpdates",
         "title": "RTLStudio: Check for Updates (GitHub)",
         "icon": "$(cloud-download)"
-      },
-      {
-        "command": "rtlStudio.installGhdl",
-        "title": "RTLStudio: Install GHDL (pinned release)",
-        "icon": "$(package)"
-      },
-      {
-        "command": "rtlStudio.installGraphviz",
-        "title": "RTLStudio: Install Graphviz dot (pinned release)",
-        "icon": "$(package)"
-      },
-      {
-        "command": "rtlStudio.installAllDependencies",
-        "title": "RTLStudio: Install All Dependencies (OSS CAD Suite + GHDL + Graphviz)",
-        "icon": "$(cloud-upload)"
       }
     ],
     "menus": {
