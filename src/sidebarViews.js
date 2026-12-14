@@ -365,13 +365,13 @@ async function verifyToolchainSetup() {
     'rtlStudio.dotPath': cfg.get('dotPath', '')
   });
   const yosysPath = resolveEffectiveYosysPath(toolchain.yosys);
-  const ghdlEnv = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(yosysPath) });
+  const suiteEnv = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(yosysPath) });
   const checks = [
-    { name: 'yosys', path: yosysPath, args: ['-V'] },
-    { name: 'slang', path: toolPaths.resolveToolPath('slang', toolchain.slang, yosysPath), args: ['--version'] },
-    { name: 'dot (Graphviz)', path: toolPaths.resolveToolPath('dot', toolchain.dot, yosysPath), args: ['-V'] },
-    { name: 'ghdl (VHDL)', path: toolPaths.resolveToolPath('ghdl', toolchain.ghdl, yosysPath), args: ['--version'] },
-    { name: 'yosys -m ghdl (VHDL schematics)', path: yosysPath, args: ['-m', 'ghdl', '-p', 'help ghdl'], env: ghdlEnv }
+    { name: 'yosys', path: yosysPath, args: ['-V'], env: suiteEnv },
+    { name: 'slang', path: toolPaths.resolveToolPath('slang', toolchain.slang, yosysPath), args: ['--version'], env: suiteEnv },
+    { name: 'dot (Graphviz)', path: toolPaths.resolveToolPath('dot', toolchain.dot, yosysPath), args: ['-V'], env: suiteEnv },
+    { name: 'ghdl (VHDL)', path: toolPaths.resolveToolPath('ghdl', toolchain.ghdl, yosysPath), args: ['--version'], env: suiteEnv },
+    { name: 'yosys -m ghdl (VHDL schematics)', path: yosysPath, args: ['-m', 'ghdl', '-p', 'help ghdl'], env: suiteEnv }
   ];
   const results = [];
   for (const c of checks) {

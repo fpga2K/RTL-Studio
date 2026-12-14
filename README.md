@@ -41,8 +41,8 @@ RTL Studio relies on open-source HDL tools from the **YosysHQ OSS CAD Suite** fo
 | **OSS CAD Suite** | `2026-12-08` (`darwin-arm64`) | Bundled HDL synthesis, AST, layout, and linting toolchain below |
 | — `yosys` (with `read_slang` & `-m ghdl`) | `0.71+218` | Synthesizable SystemVerilog/Verilog (`read_slang`) and VHDL (`-m ghdl`) RTL elaboration |
 | — `slang` | `12.1.0` | Non-synthesizable SV/Verilog testbench AST schematics & project-wide linting |
-| — `dot` (Graphviz) | Bundled in OSS CAD Suite | Landscape (`rankdir=LR`) schematic graph layout |
-| — `ghdl` (VHDL prerequisite) | `7.0.0-dev` | Required for VHDL (`--std=08`) linting, testbench checks, and `yosys -m ghdl` VHDL schematics |
+| — `dot` (Graphviz) | Bundled in older suites; resolved from `PATH` when missing | Landscape (`rankdir=LR`) schematic graph layout |
+| — `ghdl` (VHDL prerequisite) | Bundled in older suites; not included in the latest suite — install separately | Required for VHDL (`--std=08`) linting, testbench checks, and `yosys -m ghdl` VHDL schematics |
 
 ### Automated Dependency Installation (OSS CAD Suite & VaporView)
 On first launch, RTLStudio checks whether `yosys` is already installed (configured path, `~/oss-cad-suite/bin/yosys`, `PATH`, or standard locations). If not found, it prompts you to either:

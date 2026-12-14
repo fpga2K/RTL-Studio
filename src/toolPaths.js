@@ -176,19 +176,63 @@ function resolveToolchain(settingsMap) {
 /**
  * Build an environment for child tools: prepend the shared bin directory to PATH
  * and set GHDL_PREFIX when it ships with the suite.
+ *
+ * OSS CAD Suite binaries only start when the suite root is activated: its DLLs
+ * live in `<root>/lib` (which must be on PATH) and its plugins live under
+ * `<root>/lib/qt6/plugins` and `<root>/lib/gdk-pixbuf-2.0`. This mirrors the
+ * bundled `environment.ps1` / `environment` scripts so tools resolve whether
+ * they are invoked from a shell or directly from the extension.
  */
 function buildToolEnv(toolchain, extraEnv) {
   const sep = process.platform === 'win32' ? ';' : ':';
   const env = { ...(extraEnv || process.env) };
   const binDir = toolchain && toolchain.binDir;
+  const prepend = [];
+
+  if (binDir && !(env.PATH || '').split(sep).includes(binDir)) {
+    prepend.push(binDir);
+  }
+
+  // Detect the suite root (parent of `bin/`) and mirror environment.ps1.
   if (binDir) {
-    if (!(env.PATH || '').split(sep).includes(binDir)) {
-      env.PATH = env.PATH ? `${binDir}${sep}${env.PATH}` : binDir;
-    }
-    if (!env.GHDL_PREFIX) {
-      const prefix = path.resolve(binDir, '..', 'lib', 'ghdl');
-      if (fs.existsSync(prefix)) env.GHDL_PREFIX = prefix;
-    }
+    const suiteRoot = path.dirname(binDir);
+    const suiteLib = path.join(suiteRoot, 'lib');
+    try {
+      if (fs.existsSync(suiteLib) && fs.statSync(suiteLib).isDirectory()) {
+        if (!(env.PATH || '').split(sep).includes(suiteLib)) prepend.push(suiteLib);
+        if (!env.QT_PLUGIN_PATH) {
+          const qtPlugins = path.join(suiteLib, 'qt6', 'plugins');
+          if (fs.existsSync(qtPlugins)) env.QT_PLUGIN_PATH = qtPlugins;
+        }
+        if (!env.QT_LOGGING_RULES) env.QT_LOGGING_RULES = '*=false';
+
+        const gdkRoot = path.join(suiteLib, 'gdk-pixbuf-2.0');
+        if (!env.GDK_PIXBUF_MODULEDIR && fs.existsSync(gdkRoot)) {
+          const versionDir = fs.readdirSync(gdkRoot)
+            .map(d => path.join(gdkRoot, d))
+            .find(d => fs.existsSync(path.join(d, 'loaders')));
+          if (versionDir) {
+            env.GDK_PIXBUF_MODULEDIR = path.join(versionDir, 'loaders');
+            const loadersCache = path.join(versionDir, 'loaders.cache');
+            if (!env.GDK_PIXBUF_MODULE_FILE && fs.existsSync(loadersCache)) {
+              env.GDK_PIXBUF_MODULE_FILE = loadersCache;
+            }
+          }
+        }
+        if (!env.GTK_EXE_PREFIX) env.GTK_EXE_PREFIX = suiteRoot;
+        if (!env.GTK_DATA_PREFIX) env.GTK_DATA_PREFIX = suiteRoot;
+      }
+    } catch (_) {}
+  }
+
+  if (prepend.length) {
+    const existing = (env.PATH || '').split(sep).filter(Boolean);
+    env.PATH = prepend.concat(existing).join(sep);
+  }
+
+  if (binDir && !env.GHDL_PREFIX) {
+    const prefix = path.resolve(binDir, '..', 'lib', 'ghdl');
+    if (fs.existsSync(prefix)) env.GHDL_PREFIX = prefix;
   }
   return env;
 }

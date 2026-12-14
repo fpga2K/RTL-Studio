@@ -69,6 +69,15 @@ function getYosysPath() {
 }
 
 /**
+ * Environment for child tool processes: puts the OSS CAD Suite `bin` and `lib`
+ * directories on PATH (plus Qt/GTK plugin locations) so suite binaries resolve
+ * their DLLs and plugins, exactly like the suite's bundled environment script.
+ */
+function getToolEnv(toolchain) {
+  return toolPaths.buildToolEnv(toolchain || getToolchain());
+}
+
+/**
  * Read extra compilation and simulation arguments for each HDL tool directly
  * from VS Code Global Settings (`rtlStudio.*`). Never fall back to stale
  * `.rtl-studio.json` values when a Global Setting has been cleared or reset.
@@ -1101,6 +1110,7 @@ function activate(context) {
       });
       try {
         const toolchain = getToolchain();
+        const toolEnv = getToolEnv(toolchain);
         const toolArgs = getToolArgs(projectManager);
         const allFiles = projectManager.getResolvedLibraryFiles()
           .filter(f => f.isVhdl === !!node.isVhdl && fs.existsSync(f.absPath))
@@ -1129,7 +1139,7 @@ function activate(context) {
             : [];
           const ghdlCompileExtra = getCompileArgs('ghdl', toolArgs);
           const ghdlSimExtra = getSimArgs('ghdl', toolArgs);
-          const ghdlEnv = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(toolchain.yosys) });
+          const ghdlEnv = toolEnv;
 
           // Compile (-a / -e with compile args) and simulate (-r with default --fst=<tb>.fst + sim args)
           const analyzeArgs = ['-a', stdFlag, ...workArg, '-fsynopsys', ...ghdlCompileExtra, ...allFiles];
@@ -1168,7 +1178,7 @@ function activate(context) {
             ...allFiles
           ];
           logger.cmd(toolchain.slang, slangArgs, runCwd);
-          const sRes = await runExec(toolchain.slang, slangArgs, runCwd);
+          const sRes = await runExec(toolchain.slang, slangArgs, runCwd, toolEnv);
           if (sRes.text) logs.push(sRes.text);
           if (sRes.err) failed = true;
 
@@ -1185,7 +1195,7 @@ function activate(context) {
             });
             setStatusBusy(`Compiling ${tbName} with Verilator…`);
             logger.cmd(verilatorBin, vCompileArgs, runCwd);
-            const vcRes = await runExec(verilatorBin, vCompileArgs, runCwd);
+            const vcRes = await runExec(verilatorBin, vCompileArgs, runCwd, toolEnv);
             if (vcRes.text) logs.push(vcRes.text);
             if (vcRes.err) {
               failed = true;
@@ -1194,7 +1204,7 @@ function activate(context) {
               if (fs.existsSync(simBin)) {
                 setStatusBusy(`Simulating ${tbName} with Verilator…`);
                 logger.cmd(simBin, verilatorSimExtra, runCwd);
-                const vsRes = await runExec(simBin, verilatorSimExtra, runCwd);
+                const vsRes = await runExec(simBin, verilatorSimExtra, runCwd, toolEnv);
                 if (vsRes.text) logs.push(vsRes.text);
                 if (vsRes.err) failed = true;
               }

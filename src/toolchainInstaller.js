@@ -62,7 +62,10 @@ function checkYosysAvailable(yosysPath) {
       resolve(false);
       return;
     }
-    execFile(bin, ['-V'], { timeout: 5000 }, (err) => {
+    // OSS CAD Suite binaries only start with the suite's bin+lib on PATH; derive
+    // the same environment the runners use, keyed off the binary's own directory.
+    const env = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(bin) });
+    execFile(bin, ['-V'], { timeout: 5000, env }, (err) => {
       resolve(!err);
     });
   });
@@ -77,7 +80,8 @@ function checkGhdlAvailable(yosysPath, ghdlPath) {
     const ghdlBin = ghdlPath && ghdlPath.trim()
       ? toolPaths.expandHome(ghdlPath)
       : toolPaths.resolveToolPath('ghdl', '', yosysPath);
-    execFile(ghdlBin, ['--version'], { timeout: 5000 }, (err) => {
+    const env = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(ghdlBin) });
+    execFile(ghdlBin, ['--version'], { timeout: 5000, env }, (err) => {
       resolve(!err);
     });
   });
@@ -241,9 +245,9 @@ async function runAutomatedInstaller(context, { logger, onConfigured, installDir
     return null;
   }
 
-  const cmd = isWin ? 'powershell' : 'bash';
+  const cmd = isWin ? 'powershell.exe' : 'bash';
   const args = isWin
-    ? ['-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-InstallDir', targetDir]
+    ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-InstallDir', targetDir]
     : [scriptPath, targetDir];
 
   if (logger) {
@@ -278,7 +282,16 @@ async function runAutomatedInstaller(context, { logger, onConfigured, installDir
 
     if (token && typeof token.onCancellationRequested === 'function') {
       token.onCancellationRequested(() => {
-        try { child.kill(); } catch (_) {}
+        try {
+          // On Windows the installer is a powershell.exe that spawns tar/code
+          // children; kill the whole tree so nothing keeps running.
+          if (isWin && child.pid) {
+            try {
+              execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+            } catch (_) {}
+          }
+          try { child.kill(); } catch (_) {}
+        } catch (_) {}
         reject(new Error('Dependency installation cancelled by user.'));
       });
     }
