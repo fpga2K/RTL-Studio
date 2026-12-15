@@ -365,19 +365,36 @@ async function verifyToolchainSetup() {
     'rtlStudio.dotPath': cfg.get('dotPath', '')
   });
   const yosysPath = resolveEffectiveYosysPath(toolchain.yosys);
-  const ghdlEnv = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(yosysPath) });
+  const suiteEnv = toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(yosysPath) });
+  const ghdlPlugin = toolPaths.ghdlYosysPluginPath(yosysPath);
   const checks = [
-    { name: 'yosys', path: yosysPath, args: ['-V'] },
-    { name: 'slang', path: toolPaths.resolveToolPath('slang', toolchain.slang, yosysPath), args: ['--version'] },
-    { name: 'dot (Graphviz)', path: toolPaths.resolveToolPath('dot', toolchain.dot, yosysPath), args: ['-V'] },
-    { name: 'ghdl (VHDL)', path: toolPaths.resolveToolPath('ghdl', toolchain.ghdl, yosysPath), args: ['--version'] },
-    { name: 'yosys -m ghdl (VHDL schematics)', path: yosysPath, args: ['-m', 'ghdl', '-p', 'help ghdl'], env: ghdlEnv }
+    { name: 'yosys', path: yosysPath, args: ['-V'], env: suiteEnv },
+    { name: 'slang', path: toolPaths.resolveToolPath('slang', toolchain.slang, yosysPath), args: ['--version'], env: suiteEnv },
+    { name: 'dot (Graphviz)', path: toolPaths.resolveToolPath('dot', toolchain.dot, yosysPath), args: ['-V'], env: suiteEnv },
+    { name: 'ghdl (VHDL)', path: toolPaths.resolveToolPath('ghdl', toolchain.ghdl, yosysPath), args: ['--version'], env: suiteEnv }
   ];
   const results = [];
   for (const c of checks) {
     const res = await checkToolVersion(c.path, c.args, c.env);
-    results.push({ name: c.name, ok: res.ok, version: res.ok && c.name.includes('yosys -m ghdl') ? 'Ready' : res.version });
+    results.push({ name: c.name, ok: res.ok, version: res.version });
   }
+
+  // The Yosys GHDL plugin (`ghdl.so`) is only shipped by the OSS CAD Suite for
+  // linux-x64 and darwin-arm64 — never for Windows. When it is absent, VHDL
+  // schematics fall back to a structural elaboration, so this is informational
+  // rather than a hard failure.
+  if (ghdlPlugin) {
+    const res = await checkToolVersion(yosysPath, ['-m', 'ghdl', '-p', 'help ghdl'], suiteEnv);
+    results.push({ name: 'yosys -m ghdl (VHDL schematics)', ok: res.ok, version: res.ok ? 'Ready' : res.version });
+  } else {
+    results.push({
+      name: 'yosys -m ghdl (VHDL schematics)',
+      ok: false,
+      status: 'info',
+      version: 'Plugin not shipped for this platform — structural VHDL fallback used'
+    });
+  }
+
   if (vscode.extensions && typeof vscode.extensions.getExtension === 'function') {
     const vv = vscode.extensions.getExtension('lramseyer.vaporview');
     results.push({
@@ -389,7 +406,11 @@ async function verifyToolchainSetup() {
   return results;
 }
 
-const GLOBAL_TOOL_KEYS = new Set(['yosysPath', 'slangPath', 'ghdlPath', 'dotPath', ...TOOL_ARG_KEYS]);
+const GLOBAL_TOOL_KEYS = new Set([
+  'yosysPath', 'slangPath', 'ghdlPath', 'dotPath',
+  'enableLinting', 'lintOnOpen', 'showCodeLenses', 'hideClkRstByDefault',
+  ...TOOL_ARG_KEYS
+]);
 
 class ConfigurationWebviewProvider {
   constructor(context, projectManager, getYosysPath, options = {}) {
@@ -510,78 +531,21 @@ class ConfigurationWebviewProvider {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';" />
 <style>
   body { font-family: var(--vscode-font-family); font-size: 12px; color: var(--vscode-foreground); padding: 8px 10px 14px; margin: 0; }
-  .section-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: var(--vscode-descriptionForeground); margin: 10px 0 6px; }
-  .section-title:first-child { margin-top: 2px; }
-  .btn-row { display: flex; gap: 6px; margin-bottom: 8px; }
   button.primary {
     display: block; width: 100%; padding: 6px 10px; margin-bottom: 6px;
     background: var(--vscode-button-background); color: var(--vscode-button-foreground);
     border: none; border-radius: 3px; cursor: pointer; font-size: 12px; font-weight: 500; text-align: center;
   }
   button.primary:hover { background: var(--vscode-button-hoverBackground); }
-  button.secondary {
-    flex: 1; padding: 5px 8px; background: var(--vscode-button-secondaryBackground);
-    color: var(--vscode-button-secondaryForeground); border: none; border-radius: 3px; cursor: pointer; font-size: 11px;
-  }
-  button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
-  .setting-row { display: flex; align-items: center; justify-content: space-between; padding: 3px 0; gap: 6px; }
-  .setting-row label { cursor: pointer; flex: 1; }
-  input[type="text"], select {
-    width: 100%; box-sizing: border-box; padding: 4px 6px; margin: 3px 0 6px;
-    background: var(--vscode-input-background); color: var(--vscode-input-foreground);
-    border: 1px solid var(--vscode-input-border, #3c3c3c); border-radius: 2px; font-size: 11px;
-  }
-  select {
-    background: var(--vscode-dropdown-background, var(--vscode-input-background));
-    color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
-    border-color: var(--vscode-dropdown-border, var(--vscode-input-border, #3c3c3c));
-  }
-  .std-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-  .std-row label { flex: 0 0 92px; font-size: 11px; }
-  .std-row select { flex: 1; margin: 0; }
   #verifyBox { margin: 6px 0 8px; padding: 6px 8px; background: var(--vscode-editorWidget-background); border-radius: 3px; display: none; font-size: 11px; }
   .chk { display: flex; justify-content: space-between; padding: 2px 0; gap: 6px; }
   .ok { color: #3fb950; font-weight: 600; }
   .fail { color: #f85149; font-weight: 600; }
+  .info { color: #d29922; font-weight: 600; }
   .ver { color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
 </style>
 </head>
 <body>
-  <div class="section-title">Project Sources &amp; Libraries</div>
-  <div class="btn-row">
-    <button class="secondary" id="btnAddFolder">+ Source Folder</button>
-    <button class="secondary" id="btnAddLib">+ Library</button>
-  </div>
-
-  <div class="section-title">Project Language Standards</div>
-  <div class="std-row">
-    <label for="verilogStandard">Verilog</label>
-    <select id="verilogStandard">${VERILOG_STANDARDS.map(s => `<option value="${s.value}">${s.label}</option>`).join('')}</select>
-  </div>
-  <div class="std-row">
-    <label for="systemVerilogStandard">SystemVerilog</label>
-    <select id="systemVerilogStandard">${SYSTEMVERILOG_STANDARDS.map(s => `<option value="${s.value}">${s.label}</option>`).join('')}</select>
-  </div>
-  <div class="std-row">
-    <label for="vhdlStandard">VHDL</label>
-    <select id="vhdlStandard">${VHDL_STANDARDS.map(s => `<option value="${s.value}">${s.label}</option>`).join('')}</select>
-  </div>
-
-  <div class="section-title">Extension Settings</div>
-  <label for="yosysPath">Yosys Binary</label>
-  <input type="text" id="yosysPath" placeholder="auto (sibling of the other tools, or PATH)" />
-  <label for="slangPath">Slang Binary (SystemVerilog)</label>
-  <input type="text" id="slangPath" placeholder="auto (sibling of yosys, or PATH)" />
-  <label for="ghdlPath">GHDL Binary (VHDL)</label>
-  <input type="text" id="ghdlPath" placeholder="auto (sibling of yosys, or PATH)" />
-  <label for="dotPath">Graphviz dot Binary</label>
-  <input type="text" id="dotPath" placeholder="auto (sibling of yosys, or PATH)" />
-  <div class="setting-row"><label for="enableLinting">Real-Time Linting (slang/ghdl)</label><input type="checkbox" id="enableLinting" /></div>
-  <div class="setting-row"><label for="lintOnOpen">Lint on File Open</label><input type="checkbox" id="lintOnOpen" /></div>
-  <div class="setting-row"><label for="showCodeLenses">Show Code Lenses</label><input type="checkbox" id="showCodeLenses" /></div>
-  <div class="setting-row"><label for="hideClkRstByDefault">Hide clk/rst by Default</label><input type="checkbox" id="hideClkRstByDefault" /></div>
-
-  <div class="section-title">Tools &amp; Configuration</div>
   <button class="primary" id="btnSetupToolchain">Install / Locate Toolchain</button>
   <button class="primary" id="btnVerify">Verify Setup</button>
   <div id="verifyBox"></div>
@@ -595,8 +559,6 @@ class ConfigurationWebviewProvider {
   const vscode = acquireVsCodeApi();
   const $ = id => document.getElementById(id);
 
-  $('btnAddFolder').onclick = () => vscode.postMessage({ type: 'addSourceFolder' });
-  $('btnAddLib').onclick = () => vscode.postMessage({ type: 'addLibrary' });
   $('btnSetupToolchain').onclick = () => vscode.postMessage({ type: 'setupToolchain' });
   $('btnCheckUpdates').onclick = () => vscode.postMessage({ type: 'checkUpdates' });
   $('btnVerify').onclick = () => {
@@ -609,36 +571,16 @@ class ConfigurationWebviewProvider {
   $('btnLoad').onclick = () => vscode.postMessage({ type: 'loadSettings' });
   $('btnDocs').onclick = () => vscode.postMessage({ type: 'openDocs' });
 
-  for (const key of ['yosysPath', 'slangPath', 'ghdlPath', 'dotPath']) {
-    $(key).onchange = e => vscode.postMessage({ type: 'updateSetting', key, value: e.target.value.trim() });
-  }
-  for (const key of ['enableLinting', 'lintOnOpen', 'showCodeLenses', 'hideClkRstByDefault']) {
-    $(key).onchange = e => vscode.postMessage({ type: 'updateSetting', key, value: e.target.checked });
-  }
-  for (const [id, language] of [['verilogStandard', 'verilog'], ['systemVerilogStandard', 'systemVerilog'], ['vhdlStandard', 'vhdl']]) {
-    $(id).onchange = e => vscode.postMessage({ type: 'updateLanguageStandard', language, value: e.target.value });
-  }
-
   window.addEventListener('message', ev => {
     const msg = ev.data;
-    if (msg.type === 'syncSettings' && msg.settings) {
-      $('yosysPath').value = msg.settings.yosysPath || '';
-      $('slangPath').value = msg.settings.slangPath || '';
-      $('ghdlPath').value = msg.settings.ghdlPath || '';
-      $('dotPath').value = msg.settings.dotPath || '';
-      $('enableLinting').checked = !!msg.settings.enableLinting;
-      $('lintOnOpen').checked = !!msg.settings.lintOnOpen;
-      $('showCodeLenses').checked = !!msg.settings.showCodeLenses;
-      $('hideClkRstByDefault').checked = !!msg.settings.hideClkRstByDefault;
-      if (msg.settings.verilogStandard) $('verilogStandard').value = msg.settings.verilogStandard;
-      if (msg.settings.systemVerilogStandard) $('systemVerilogStandard').value = msg.settings.systemVerilogStandard;
-      if (msg.settings.vhdlStandard) $('vhdlStandard').value = msg.settings.vhdlStandard;
-    } else if (msg.type === 'verifyResults') {
+    if (msg.type === 'verifyResults') {
       const box = $('verifyBox');
       box.style.display = 'block';
-      box.innerHTML = msg.results.map(r =>
-        '<div class="chk"><span class="' + (r.ok ? 'ok' : 'fail') + '">' + (r.ok ? '✓ ' : '✗ ') + r.name + '</span><span class="ver" title="' + r.version + '">' + r.version + '</span></div>'
-      ).join('');
+      box.innerHTML = msg.results.map(r => {
+        const cls = r.status === 'info' ? 'info' : (r.ok ? 'ok' : 'fail');
+        const mark = r.status === 'info' ? '•' : (r.ok ? '✓ ' : '✗ ');
+        return '<div class="chk"><span class="' + cls + '">' + mark + r.name + '</span><span class="ver" title="' + r.version + '">' + r.version + '</span></div>';
+      }).join('');
     }
   });
 
