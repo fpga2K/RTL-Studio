@@ -1,6 +1,6 @@
 # RTLStudio — Project Overview & Detailed Design Specification
 
-> **Purpose:** Self-contained engineering handoff and architecture specification for any AI agent or developer taking over work on **RTLStudio**. Reading this document provides everything needed to understand the project from its initial release (`0.1.0`) to the current state (`0.12.4`), locate all files, understand dependencies and dataflows, run tests, avoid known pitfalls, and ship new releases.
+> **Purpose:** Self-contained engineering handoff and architecture specification for any AI agent or developer taking over work on **RTLStudio**. Reading this document provides everything needed to understand the project from its initial release (`0.1.0`) to the current state (`0.12.5`), locate all files, understand dependencies and dataflows, run tests, avoid known pitfalls, and ship new releases.
 
 ---
 
@@ -15,7 +15,7 @@
 | **Git Remote** | `https://github.com/fpga2K/RTL-Studio.git` (branch: `main`) |
 | **License** | MIT |
 | **VS Code Engine** | `^1.80.0` |
-| **Current Version** | `0.12.4` |
+| **Current Version** | `0.12.5` |
 | **Runtime npm Dependencies** | **Zero** (no `dependencies` or `node_modules`; pure Node.js built-ins + `vscode` API) |
 | **Extension Dependency** | `lramseyer.vaporview` (for `.fst`, `.vcd`, `.ghw` waveform viewing) |
 
@@ -34,7 +34,7 @@ RTLStudio is a VS Code HDL IDE extension with interactive block diagrams and FSM
 
 ---
 
-## 2. Release Evolution (`0.1.0` to `0.12.4`)
+## 2. Release Evolution (`0.1.0` to `0.12.5`)
 
 - **v0.1.0 — Initial Release:** Yosys `read_slang` RTL schematic viewer with bidirectional source-code cross-probing.
 - **v0.2.0 — Landscape Flow & IEEE Symbols:** Graphviz `dot` (`rankdir=LR`) layout, IEEE gate symbols (`AND`, `OR`, `XOR`/`XNOR`, `NOT`, `BUF`, `MUX`, `DFF`, ALU/comparators), Yosys-style port flags, **Hide clk/rst** toggle.
@@ -384,6 +384,9 @@ node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elabora
 13. **Unified `rtlstudio/` Toolchain Root, Verible in `install-deps` & Write-Permission Checks (`v0.12.4`):**
    - `resolveRtlStudioInstallRoot()` and `checkDirectoryWritable()` in `src/toolPaths.js` (plus `ensureWritableInstallRoot()` in `src/toolchainInstaller.js` and `check_writable_dir`/`Assert-DirWritable` across all 12 `scripts/install-*.{sh,ps1}` scripts) normalize every installer target under `<chosen>/rtlstudio/` (no double-nesting) and warn/abort before downloading when the target directory is not writable.
    - `scripts/install-deps.{sh,ps1}` automatically invokes sibling `install-verible.{sh,ps1}` (unless `--skip-verible`/`-SkipVerible` is passed by the 4-step `runFullToolchainInstall` orchestrator), and `toolCandidates()`/`knownInstallDirs()`/`resolveOptionalBin()` probe `<custom>/rtlstudio/...` and `~/rtlstudio/...` ahead of legacy paths.
+14. **DSLX `slang` Exclusion & Live `dslx_ls` Lifecycle Fixes (`v0.12.5`):**
+   - `HdlDiagnosticsManager._isLintableHdlFile()` restricts `slang`/`ghdl` linting strictly to SV/Verilog (`SV_EXTS`) and VHDL (`isVhdlFile`), preventing `slang` from ever running on `.x`, PipelineC, or Pypeline files and clearing any stale diagnostics.
+   - `HdlLspManager.startServer()` deduplicates concurrent in-flight starts via `_starting` so an initializing `dslx_ls` is never killed; `src/extension.js` launches `dslx_ls` immediately on activation for already-open `.x` files (including standalone files without a workspace folder) and lazily on edit/save/active-editor change.
 
 ---
 

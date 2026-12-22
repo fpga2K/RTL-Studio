@@ -161,6 +161,10 @@ test('HdlLspManager maps languages and forwards open/change/save/close notificat
   };
   mgr.clients.set('dslx', fakeClient);
 
+  assert.equal(mgr.isLanguageServed('dslx', '/tmp/bitonic_sort.x'), true);
+  assert.equal(mgr.isLanguageServed('plaintext', '/tmp/bitonic_sort.x'), true);
+  assert.equal(mgr.isLanguageServed('systemverilog', '/tmp/top.sv'), false);
+
   const doc = {
     uri: { scheme: 'file', fsPath: '/tmp/foo.x', toString: () => 'file:///tmp/foo.x' },
     languageId: 'dslx',
@@ -177,6 +181,94 @@ test('HdlLspManager maps languages and forwards open/change/save/close notificat
   assert.deepEqual(sent.map(s => s.op), ['open', 'change', 'save', 'close']);
   assert.equal(sent[1].inc.length, 1);
   assert.equal(sent[1].inc[0].text, 'x + u8:1');
+});
+
+test('HdlLspManager.startServer deduplicates concurrent in-flight starts', async () => {
+  const { HdlLspManager } = require('../src/hdlLspManager');
+  const mgr = new HdlLspManager();
+  let startCount = 0;
+  let stopCount = 0;
+  let resolveStart;
+  const origStart = LspClient.prototype.start;
+  const origStop = LspClient.prototype.stop;
+  const origIsReady = LspClient.prototype.isReady;
+  let ready = false;
+  LspClient.prototype.start = function () {
+    startCount += 1;
+    return new Promise((resolve) => {
+      resolveStart = () => { ready = true; resolve({ textDocumentSync: 2 }); };
+    });
+  };
+  LspClient.prototype.stop = async function () { stopCount += 1; ready = false; };
+  LspClient.prototype.isReady = function () { return ready; };
+  try {
+    const p1 = mgr.startServer('dslx', { command: 'dslx_ls', args: [], cwd: '/tmp', rootUri: 'file:///tmp' });
+    const p2 = mgr.startServer('dslx', { command: 'dslx_ls', args: [], cwd: '/tmp', rootUri: 'file:///tmp' });
+    resolveStart();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.ok(r1 instanceof LspClient, 'startServer should resolve to the LspClient instance');
+    assert.strictEqual(r1, r2, 'concurrent startServer calls should resolve to the exact same client');
+    assert.equal(startCount, 1, 'concurrent startServer calls should share one in-flight launch');
+    assert.equal(stopCount, 0, 'in-flight startServer must not kill the initializing server');
+  } finally {
+    LspClient.prototype.start = origStart;
+    LspClient.prototype.stop = origStop;
+    LspClient.prototype.isReady = origIsReady;
+  }
+});
+
+test('HdlDiagnosticsManager skips .x, .pc, and .pyp files and clears stale diagnostics', () => {
+  const Module = require('module');
+  const origResolve = Module._resolveFilename;
+  const deletedUris = [];
+  const fakeVscode = {
+    Uri: { file: (p) => ({ scheme: 'file', fsPath: p, toString: () => `file://${p}` }) },
+    workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+    languages: {
+      createDiagnosticCollection: () => ({
+        delete: (uri) => deletedUris.push(uri.fsPath || String(uri)),
+        set: () => {},
+        clear: () => {},
+        dispose: () => {}
+      })
+    },
+    DiagnosticSeverity: { Error: 0, Warning: 1 }
+  };
+  Module._resolveFilename = function (request, ...rest) {
+    if (request === 'vscode') return 'vscode';
+    return origResolve.call(this, request, ...rest);
+  };
+  require.cache['vscode'] = { id: 'vscode', filename: 'vscode', loaded: true, exports: fakeVscode };
+  delete require.cache[require.resolve('../src/hdlDiagnostics')];
+  try {
+    const { HdlDiagnosticsManager } = require('../src/hdlDiagnostics');
+    const mgr = new HdlDiagnosticsManager(() => '');
+    let svCalled = 0;
+    let vhdlCalled = 0;
+    mgr._lintSv = () => { svCalled += 1; };
+    mgr._lintVhdl = () => { vhdlCalled += 1; };
+
+    assert.equal(mgr._isLintableHdlFile('/tmp/bitonic_sort.x', 'pub fn f() {}'), false);
+    assert.equal(mgr._isLintableHdlFile('/tmp/top.pc', '#pragma MAIN top'), false);
+    assert.equal(mgr._isLintableHdlFile('/tmp/top.pyp', '@MAIN\ndef top(): pass'), false);
+    assert.equal(mgr._isLintableHdlFile('/tmp/top.sv', 'module top; endmodule'), true);
+    assert.equal(mgr._isLintableHdlFile('/tmp/top.vhd', 'entity top is end;'), true);
+
+    mgr.lintFile('/tmp/bitonic_sort.x', { force: true });
+    mgr.scheduleLint({
+      uri: fakeVscode.Uri.file('/tmp/bitonic_sort.x'),
+      getText: () => 'pub fn f(x: u8) -> u8 { x }\n'
+    }, 0, { force: true });
+
+    assert.equal(svCalled, 0, 'slang must never be invoked for .x DSLX files');
+    assert.equal(vhdlCalled, 0, 'ghdl must never be invoked for .x DSLX files');
+    assert.ok(deletedUris.includes('/tmp/bitonic_sort.x'), 'stale diagnostics for .x files should be cleared');
+    mgr.dispose();
+  } finally {
+    Module._resolveFilename = origResolve;
+    delete require.cache['vscode'];
+    delete require.cache[require.resolve('../src/hdlDiagnostics')];
+  }
 });
 
 test('Live dslx_ls round-trip (when installed): diagnostics, definition, symbols, rename, inlayHint', async (t) => {

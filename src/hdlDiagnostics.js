@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { collectProjectFiles } = require('./yosysRunner');
-const { isVhdlFile, isHdlFile } = require('./hdlIndex');
+const { isVhdlFile, isHdlFile, SV_EXTS, isDslxFile, isPipelinecFile, isPypelineFile } = require('./hdlIndex');
 const { computeFilesHash } = require('./artifactCache');
 const { generateVhdlBlackboxStubs } = require('./vhdlStubGen');
 const toolPaths = require('./toolPaths');
@@ -107,6 +107,14 @@ class HdlDiagnosticsManager {
     };
   }
 
+  _isLintableHdlFile(filePath, text) {
+    if (!filePath) return false;
+    if (isDslxFile(filePath)) return false;
+    if (isPipelinecFile(filePath, text) || isPypelineFile(filePath, text)) return false;
+    if (isVhdlFile(filePath)) return true;
+    return SV_EXTS.has(path.extname(filePath).toLowerCase());
+  }
+
   scheduleLint(doc, delayMs = 350, { isOpenEvent = false, force = false, isChangeEvent = false } = {}) {
     if (!doc || doc.uri.scheme !== 'file') return;
     const cfg = vscode.workspace.getConfiguration('rtlStudio');
@@ -114,7 +122,13 @@ class HdlDiagnosticsManager {
     if (isOpenEvent && !cfg.get('lintOnOpen', true)) return;
 
     const filePath = doc.uri.fsPath;
-    if (!isHdlFile(filePath)) return;
+    const docText = typeof doc.getText === 'function' ? doc.getText() : '';
+    if (!this._isLintableHdlFile(filePath, docText)) {
+      if (this.collection && typeof this.collection.delete === 'function') {
+        this.collection.delete(doc.uri);
+      }
+      return;
+    }
 
     const prev = this.timers.get(filePath);
     if (prev) clearTimeout(prev);
@@ -132,6 +146,12 @@ class HdlDiagnosticsManager {
     const cfg = vscode.workspace.getConfiguration('rtlStudio');
     if (!cfg.get('enableLinting', true)) {
       this.collection.clear();
+      return;
+    }
+    if (!this._isLintableHdlFile(filePath, typeof unsavedText === 'string' ? unsavedText : undefined)) {
+      if (this.collection && typeof this.collection.delete === 'function') {
+        this.collection.delete(vscode.Uri.file(filePath));
+      }
       return;
     }
 

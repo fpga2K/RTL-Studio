@@ -222,6 +222,7 @@ function parseDslxFile(filePath, rawText) {
         m = line.match(/^\s*(?:pub\s+)?proc\s+([A-Za-z_][A-Za-z0-9_]*)(?:<([^>]*)>)?\s*\{?/);
         if (m) {
           const isTestProc = pendingAttrs.some(a => /^#\[test_proc\b/.test(a));
+          const procParams = m[2] ? m[2].split(',').map(s => s.trim().split(':')[0].trim()).filter(Boolean) : [];
           const sym = {
             name: m[1],
             kind: 'module',
@@ -235,9 +236,10 @@ function parseDslxFile(filePath, rawText) {
             isVhdl: false,
             isDslx: true,
             isDslxProc: true,
+            isDslxParametric: procParams.length > 0,
             isDslxTest: isTestProc,
             ports: [],
-            params: m[2] ? m[2].split(',').map(s => s.trim().split(':')[0].trim()).filter(Boolean) : []
+            params: procParams
           };
           symbols.push(sym);
           unitNames.add(m[1]);
@@ -257,6 +259,7 @@ function parseDslxFile(filePath, rawText) {
           if (retType && retType !== '()') {
             ports.push({ name: 'out', direction: 'out', type: retType });
           }
+          const fnParams = m[2] ? m[2].split(',').map(s => s.trim().split(':')[0].trim()).filter(Boolean) : [];
           const sym = {
             name: m[1],
             kind: 'module',
@@ -271,9 +274,10 @@ function parseDslxFile(filePath, rawText) {
             isDslx: true,
             isDslxFn: true,
             isDslxPub: isPub,
+            isDslxParametric: fnParams.length > 0,
             isDslxTest: isTest,
             ports,
-            params: m[2] ? m[2].split(',').map(s => s.trim().split(':')[0].trim()).filter(Boolean) : []
+            params: fnParams
           };
           symbols.push(sym);
           unitNames.add(m[1]);
@@ -529,6 +533,10 @@ function buildXlsIrConvertArgs({
   return args;
 }
 
+function hasTopEntityInXlsIr(irText) {
+  return /^\s*top\s+(?:fn|proc|block)\b/m.test(String(irText || ''));
+}
+
 function buildXlsOptArgs({
   irFile,
   optLevel = 3,
@@ -777,6 +785,7 @@ module.exports = {
   resolveXlsToolchain,
   buildXlsInterpreterArgs,
   buildXlsIrConvertArgs,
+  hasTopEntityInXlsIr,
   buildXlsOptArgs,
   buildXlsCodegenArgs,
   parseVerilogModulePorts,

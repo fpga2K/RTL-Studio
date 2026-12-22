@@ -100,6 +100,7 @@ class HdlLspManager {
     this.onDiagnostics = options.onDiagnostics || (() => {});
     this.onOwnershipChange = options.onOwnershipChange || (() => {});
     this.clients = new Map(); // 'sv' | 'vhdl' | 'dslx' -> LspClient
+    this._starting = new Map(); // 'sv' | 'vhdl' | 'dslx' -> Promise<LspClient>
   }
 
   static getKeyForLanguage(languageId, fsPath = '') {
@@ -109,8 +110,8 @@ class HdlLspManager {
     return null;
   }
 
-  isLanguageServed(languageId) {
-    const key = HdlLspManager.getKeyForLanguage(languageId);
+  isLanguageServed(languageId, fsPath = '') {
+    const key = HdlLspManager.getKeyForLanguage(languageId, fsPath);
     if (!key) return false;
     const client = this.clients.get(key);
     return Boolean(client && client.isReady());
@@ -124,6 +125,9 @@ class HdlLspManager {
   }
 
   async startServer(key, { command, args = [], cwd, rootUri, env }) {
+    if (this._starting.has(key)) {
+      return this._starting.get(key);
+    }
     if (this.clients.has(key)) {
       const prev = this.clients.get(key);
       if (prev.isReady()) return prev;
@@ -143,8 +147,18 @@ class HdlLspManager {
       }
     });
     this.clients.set(key, client);
-    await client.start(rootUri);
-    return client;
+    const startPromise = (async () => {
+      try {
+        await client.start(rootUri);
+        return client;
+      } finally {
+        if (this._starting.get(key) === startPromise) {
+          this._starting.delete(key);
+        }
+      }
+    })();
+    this._starting.set(key, startPromise);
+    return startPromise;
   }
 
   notifyOpen(doc) {

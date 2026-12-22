@@ -73,6 +73,7 @@ const {
   resolveXlsToolchain,
   buildXlsInterpreterArgs,
   buildXlsIrConvertArgs,
+  hasTopEntityInXlsIr,
   buildXlsOptArgs,
   buildXlsCodegenArgs,
   parseVerilogModulePorts,
@@ -1128,7 +1129,9 @@ function activate(context) {
     if (doc.uri.scheme === 'file') {
       const txt = doc.getText();
       if (isHdlFile(doc.uri.fsPath, txt)) {
-        if (activeLspManager) activeLspManager.notifyChange(e);
+        if (activeLspManager && !activeLspManager.notifyChange(e)) {
+          ensureExternalLspForDoc(doc).catch(() => {});
+        }
         const key = path.resolve(doc.uri.fsPath);
         if (changeIndexTimers.has(key)) clearTimeout(changeIndexTimers.get(key));
         const timer = setTimeout(() => {
@@ -1146,7 +1149,9 @@ function activate(context) {
     if (doc.uri.scheme === 'file') {
       const txt = doc.getText();
       if (isHdlFile(doc.uri.fsPath, txt)) {
-        if (activeLspManager) activeLspManager.notifySave(doc);
+        if (activeLspManager && !activeLspManager.notifySave(doc)) {
+          ensureExternalLspForDoc(doc).catch(() => {});
+        }
         const key = path.resolve(doc.uri.fsPath);
         if (changeIndexTimers.has(key)) {
           clearTimeout(changeIndexTimers.get(key));
@@ -1168,6 +1173,13 @@ function activate(context) {
     ? vscode.workspace.onDidCloseTextDocument((doc) => {
         if (doc && doc.uri && doc.uri.scheme === 'file' && activeLspManager) {
           activeLspManager.notifyClose(doc);
+        }
+      })
+    : { dispose: () => {} };
+  const onActiveEditorSub = typeof vscode.window.onDidChangeActiveTextEditor === 'function'
+    ? vscode.window.onDidChangeActiveTextEditor((editor) => {
+        if (editor && editor.document && editor.document.uri && editor.document.uri.scheme === 'file') {
+          ensureExternalLspForDoc(editor.document).catch(() => {});
         }
       })
     : { dispose: () => {} };
@@ -1717,6 +1729,10 @@ function activate(context) {
       const raw = fs.readFileSync(filePath, 'utf8');
       const parsed = parseDslxFile(filePath, raw);
       const units = (parsed.symbols || []).filter(s => s.kind === 'module' && !s.isDslxTest);
+      const concrete = units.filter(u => !u.isDslxParametric && (!Array.isArray(u.params) || u.params.length === 0));
+      const pubConcrete = concrete.find(u => u.isDslxPub || u.isDslxProc);
+      if (pubConcrete) return pubConcrete.name;
+      if (concrete.length > 0) return concrete[0].name;
       const pubUnit = units.find(u => u.isDslxPub || u.isDslxProc);
       if (pubUnit) return pubUnit.name;
       if (units.length > 0) return units[0].name;
@@ -1781,6 +1797,20 @@ function activate(context) {
     const tStart = Date.now();
     const logs = [];
 
+    try {
+      const rawSrc = fs.readFileSync(filePath, 'utf8');
+      const parsed = parseDslxFile(filePath, rawSrc);
+      const topSym = (parsed.symbols || []).find(s => s.kind === 'module' && s.name === top);
+      if (topSym && (topSym.isDslxParametric || (Array.isArray(topSym.params) && topSym.params.length > 0))) {
+        const kindWord = topSym.isDslxProc ? 'proc' : 'function';
+        const paramList = (topSym.params || []).join(', ');
+        const userMessage = `Cannot synthesize parametric DSLX ${kindWord} '${top}<${paramList}>' directly. Add a concrete (non-parametric) 'pub fn' wrapper in ${path.basename(filePath)} (e.g. pub fn ${top}_top(...) -> ... { ${top}(...) }) and synthesize that wrapper.`;
+        logger.error(`XLS synthesis skipped for ${top}: ${userMessage}`);
+        recordXlsResult(`${top} (XLS synth)`, filePath, false, Date.now() - tStart, userMessage);
+        return { ok: false, top, rtlFile: '', outDir, log: userMessage, userMessage };
+      }
+    } catch (_) {}
+
     setStatusBusy(`XLS: Synthesizing ${top} (DSLX -> IR -> Opt -> ${xcfg.useSystemVerilog ? 'SV' : 'Verilog'})…`);
     try {
       const irArgs = buildXlsIrConvertArgs({
@@ -1798,6 +1828,12 @@ function activate(context) {
         return { ok: false, top, rtlFile: '', outDir, log: logText };
       }
       fs.writeFileSync(irFile, r1.stdout, 'utf8');
+      if (!hasTopEntityInXlsIr(r1.stdout)) {
+        const userMessage = `XLS IR conversion produced a package without a top entity for '${top}'. '${top}' is likely parametric or requires a concrete (non-parametric) 'pub fn' wrapper in ${path.basename(filePath)} before synthesis.`;
+        logger.error(`XLS IR conversion failed for ${top}: ${userMessage}`);
+        recordXlsResult(`${top} (XLS synth)`, filePath, false, Date.now() - tStart, userMessage);
+        return { ok: false, top, rtlFile: '', outDir, log: userMessage, userMessage };
+      }
 
       const optArgs = buildXlsOptArgs({
         irFile,
@@ -1888,7 +1924,8 @@ function activate(context) {
     if (!targetRtl || !fs.existsSync(targetRtl)) {
       const synth = await synthesizeDslxDesign(filePath, { topModule });
       if (!synth.ok) {
-        const choice = await vscode.window.showErrorMessage(`XLS synthesis failed for ${path.basename(filePath)} — cannot simulate.`, 'Show Output');
+        const msg = synth.userMessage || `XLS synthesis failed for ${path.basename(filePath)} — cannot simulate.`;
+        const choice = await vscode.window.showErrorMessage(msg, 'Show Output');
         if (choice === 'Show Output') logger.show(true);
         return { ok: false };
       }
@@ -2038,7 +2075,8 @@ function activate(context) {
     if (!rtlFile) {
       const synth = await synthesizeDslxDesign(filePath, { topModule: top });
       if (!synth.ok || !synth.rtlFile) {
-        const choice = await vscode.window.showErrorMessage(`XLS synthesis failed for ${path.basename(filePath)} — cannot generate schematic.`, 'Show Output');
+        const msg = synth.userMessage || `XLS synthesis failed for ${path.basename(filePath)} — cannot generate schematic.`;
+        const choice = await vscode.window.showErrorMessage(msg, 'Show Output');
         if (choice === 'Show Output') logger.show(true);
         return false;
       }
@@ -2068,10 +2106,8 @@ function activate(context) {
   const runFullXlsFlow = async (filePath, { topModule = '' } = {}) => {
     const synth = await synthesizeDslxDesign(filePath, { topModule });
     if (!synth.ok || !synth.rtlFile) {
-      const choice = await vscode.window.showErrorMessage(
-        `XLS synthesis failed for ${path.basename(filePath)}.`,
-        'Show Output'
-      );
+      const msg = synth.userMessage || `XLS synthesis failed for ${path.basename(filePath)}.`;
+      const choice = await vscode.window.showErrorMessage(msg, 'Show Output');
       if (choice === 'Show Output') logger.show(true);
       return;
     }
@@ -2884,7 +2920,8 @@ function activate(context) {
       if (res.ok) {
         vscode.window.showInformationMessage(`XLS synthesized ${res.top} -> ${path.basename(res.rtlFile)}`);
       } else if (res.log) {
-        const choice = await vscode.window.showErrorMessage(`XLS synthesis failed for ${path.basename(filePath)}`, 'Show Output');
+        const msg = res.userMessage || `XLS synthesis failed for ${path.basename(filePath)}`;
+        const choice = await vscode.window.showErrorMessage(msg, 'Show Output');
         if (choice === 'Show Output') logger.show(true);
       }
     }),
@@ -3024,7 +3061,7 @@ function activate(context) {
   const ensureExternalLspForDoc = async (doc) => {
     if (!doc || !doc.uri || doc.uri.scheme !== 'file') return;
     const key = HdlLspManager.getKeyForLanguage(doc.languageId, doc.uri.fsPath);
-    if (!key || lspManager.isLanguageServed(doc.languageId)) return;
+    if (!key || lspManager.isLanguageServed(doc.languageId, doc.uri.fsPath)) return;
     if (key === 'dslx') {
       await startDslxLsp(path.dirname(doc.uri.fsPath));
     }
@@ -3032,13 +3069,20 @@ function activate(context) {
 
   const startExternalLspsIfEnabled = async () => {
     const cfg = vscode.workspace.getConfiguration('rtlStudio');
-    if (!cfg.get('enableExternalLsp', true) || !primaryRoot) return;
-    const allSrc = projectManager.getProjectSourceFiles();
+    if (!cfg.get('enableExternalLsp', true)) return;
     const openDocs = vscode.workspace.textDocuments || [];
+    const openDslxDoc = openDocs.find(d => d && d.uri && d.uri.scheme === 'file' && isDslxFile(d.uri.fsPath));
+    if (!primaryRoot) {
+      if (openDslxDoc) {
+        await startDslxLsp(path.dirname(openDslxDoc.uri.fsPath));
+      }
+      return;
+    }
+    const allSrc = projectManager.getProjectSourceFiles();
     const svFiles = allSrc.filter(f => !isVhdlFile(f) && !isDslxFile(f));
     const vhdlFiles = allSrc.filter(f => isVhdlFile(f));
     const dslxFiles = allSrc.filter(f => isDslxFile(f));
-    const hasOpenDslx = openDocs.some(d => d && d.uri && d.uri.scheme === 'file' && isDslxFile(d.uri.fsPath));
+    const hasOpenDslx = Boolean(openDslxDoc);
     const stds = projectManager.getLanguageStandards();
     ensureLspConfigs({
       projectRoot: primaryRoot,
@@ -3071,7 +3115,7 @@ function activate(context) {
       }).catch((err) => logger.warn(`vhdl_ls did not start: ${err.message}`));
     }
     if (dslxFiles.length > 0 || hasOpenDslx) {
-      await startDslxLsp();
+      await startDslxLsp(openDslxDoc ? path.dirname(openDslxDoc.uri.fsPath) : '');
     }
   };
 
@@ -3174,7 +3218,7 @@ function activate(context) {
 
   // --- v0.10.0 Track 2: Built-In Read-Only MCP Server (127.0.0.1) ---
   const buildMcpRouter = () => new McpRouter({
-    serverVersion: '0.12.4',
+    serverVersion: '0.12.5',
     workspaceRoots: [primaryRoot, ...projectManager.getResolvedSourceFolders().map(sf => sf.absPath)].filter(Boolean),
     handlers: {
       rtl_list_projects: async () => ({
@@ -3474,8 +3518,17 @@ function activate(context) {
     onChangeSub,
     onSaveSub,
     onCloseSub,
+    onActiveEditorSub,
     watcher
   );
+
+  // Start dslx_ls immediately if a .x file is already open at activation (do not wait for indexing)
+  const initialOpenDslx = (vscode.workspace.textDocuments || []).find(
+    d => d && d.uri && d.uri.scheme === 'file' && isDslxFile(d.uri.fsPath)
+  );
+  if (initialOpenDslx) {
+    ensureExternalLspForDoc(initialOpenDslx).catch(() => {});
+  }
 
   // 3. Migrate legacy rtlSchematic.* settings to rtlStudio.*, then kick off non-blocking background work
   migrateLegacySettings(logger).then((count) => {
@@ -3485,8 +3538,12 @@ function activate(context) {
     }
   }).catch(() => {});
   runBackgroundIndex().then(() => {
-    if (vscode.window.activeTextEditor) {
-      diagManager.scheduleLint(vscode.window.activeTextEditor.document, 300, { isOpenEvent: true });
+    const activeDoc = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;
+    if (activeDoc && activeDoc.uri && activeDoc.uri.scheme === 'file') {
+      const activeTxt = activeDoc.getText();
+      if (!isPypelinecFile(activeDoc.uri.fsPath, activeTxt) && !isDslxFile(activeDoc.uri.fsPath)) {
+        diagManager.scheduleLint(activeDoc, 300, { isOpenEvent: true });
+      }
     }
     promptToolchainSetupIfNeeded(context, {
       getYosysPath,

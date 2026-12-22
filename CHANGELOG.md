@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.5 — Fix False `slang` Errors on DSLX (`.x`) Files & Reliable Live `dslx_ls` Diagnostics
+- **Fix (`slang` Running on `.x` / PipelineC / Pypeline Files, `src/hdlDiagnostics.js`, `src/extension.js`):**
+  - Added `_isLintableHdlFile()` in `HdlDiagnosticsManager` so `scheduleLint()` and `lintFile()` only invoke `slang` on Verilog/SystemVerilog files (`SV_EXTS`) and `ghdl` on VHDL files (`isVhdlFile`), explicitly skipping `.x` (DSLX), PipelineC, and Pypeline files and clearing any stale diagnostics from the SV/VHDL collection.
+  - Guarded startup active-editor linting after `runBackgroundIndex()` in `src/extension.js` against `.x` and PipelineC/Pypeline files.
+- **Fix (Live `dslx_ls` Diagnostics Startup & Lifecycle, `src/hdlLspManager.js`, `src/extension.js`):**
+  - Added in-flight startup deduplication (`_starting` map) in `HdlLspManager.startServer()` so concurrent startup triggers await the initializing `dslx_ls` process instead of killing it mid-handshake.
+  - Fixed `HdlLspManager.isLanguageServed(languageId, fsPath)` to forward `fsPath` (and updated `ensureExternalLspForDoc` to pass `doc.uri.fsPath`).
+  - Enabled immediate `dslx_ls` startup on activation when a `.x` tab is already open, lazy startup on edit (`onDidChangeTextDocument`), save (`onDidSaveTextDocument`), and tab switch (`onDidChangeActiveTextEditor`), and standalone `.x` support even when no workspace folder is open (`!primaryRoot`).
+- **Fix (Parametric DSLX Top Detection & Empty-IR Guard, `src/xlsSupport.js`, `src/extension.js`):**
+  - Flagged parametric DSLX functions/procs (`isDslxParametric`) in `parseDslxFile()`, updated `pickDslxTop()` to prefer concrete (non-parametric) `pub fn` units over parametric functions, and added `hasTopEntityInXlsIr()` to verify `ir_converter_main` emitted a `top fn`/`top proc`/`top block` before invoking `opt_main`.
+  - Attempting to synthesize a parametric DSLX function directly (or an IR package with no top entity) now fails fast with a clear, actionable VS Code error message instructing the user to add a concrete `pub fn` wrapper instead of hitting `opt_main`'s `Top entity not set for package` error.
+- **Tests:** Added regression unit tests in `test/lspAndVerible.test.js` (covering `_isLintableHdlFile` / `slang` exclusion, `isLanguageServed` with `fsPath`, and concurrent `startServer` deduplication) and `test/xlsSupport.test.js` (covering `isDslxParametric` and `hasTopEntityInXlsIr`).
+
 ## 0.12.4 — Unified `rtlstudio/` Toolchain Root, Verible in `install-deps` & Write-Permission Checks
 - **Verible Included in Install Toolchain Script (`scripts/install-deps.sh`, `scripts/install-deps.ps1`, `src/toolchainInstaller.js`):**
   - `install-deps.sh` and `install-deps.ps1` now automatically invoke the sibling `install-verible.{sh,ps1}` script so `verible-verilog-format` and `verible-verilog-lint` are installed together with OSS CAD Suite (pass `--skip-verible` / `-SkipVerible` to skip; `runFullToolchainInstall` passes this flag so step 4 keeps its own Reinstall/Skip prompt).

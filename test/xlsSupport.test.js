@@ -13,6 +13,7 @@ const {
   resolveXlsToolchain,
   buildXlsInterpreterArgs,
   buildXlsIrConvertArgs,
+  hasTopEntityInXlsIr,
   buildXlsOptArgs,
   buildXlsCodegenArgs,
   parseVerilogModulePorts,
@@ -280,10 +281,10 @@ test('numberHover parses DSLX typed numeric literals', () => {
   assert.equal(bin.width, 12);
 });
 
-test('package.json and DSLX grammar/config files are valid for v0.12.4', () => {
+test('package.json and DSLX grammar/config files are valid for v0.12.5', () => {
   const root = path.join(__dirname, '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '0.12.4');
+  assert.equal(pkg.version, '0.12.5');
   assert.ok(pkg.contributes.languages.some(l => l.id === 'dslx' && l.extensions.includes('.x')));
   assert.ok(pkg.contributes.grammars.some(g => g.language === 'dslx'));
   assert.ok(pkg.contributes.commands.some(c => c.command === 'rtlStudio.xlsFullFlow'));
@@ -324,6 +325,25 @@ test('extension.js has no invalid projectManager/splitArgs calls and wires XLS V
   assert.ok(extSrc.includes('activeLspManager.notifySave(doc)'), 'must forward didSave to activeLspManager');
   assert.ok(extSrc.includes('activeLspManager.notifyClose(doc)'), 'must forward didClose to activeLspManager');
   assert.ok(extSrc.includes('parseVerilogModulePorts('), 'XLS schematic flow must resolve actual __pkg__fn Verilog top module');
+});
+
+test('parseDslxFile flags parametric functions and hasTopEntityInXlsIr detects empty IR packages', () => {
+  const src = `
+fn bitonic_sort<N: u32, LOG_N: u32 = {std::clog2(N)}>(array: u32[N]) -> u32[N] {
+  array
+}
+pub fn bitonic_sort_8(array: u32[8]) -> u32[8] {
+  bitonic_sort(array)
+}
+`;
+  const parsed = parseDslxFile('/tmp/bitonic_sort.x', src);
+  const byName = new Map(parsed.symbols.map(s => [s.name, s]));
+  assert.equal(byName.get('bitonic_sort').isDslxParametric, true);
+  assert.equal(byName.get('bitonic_sort_8').isDslxParametric, false);
+
+  assert.equal(hasTopEntityInXlsIr('package bitonic_sort\n'), false);
+  assert.equal(hasTopEntityInXlsIr('package bitonic_sort\n\ntop fn __bitonic_sort__bitonic_sort_8(a: bits[32][8]) -> bits[32][8] {}\n'), true);
+  assert.equal(hasTopEntityInXlsIr('package p\n\ntop proc __p__worker_0_next() {}\n'), true);
 });
 
 test('scripts/install-xls.sh uses exact google/xls Bazel target paths', () => {
