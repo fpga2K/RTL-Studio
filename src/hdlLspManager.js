@@ -101,6 +101,7 @@ class HdlLspManager {
     this.onOwnershipChange = options.onOwnershipChange || (() => {});
     this.clients = new Map(); // 'sv' | 'vhdl' | 'dslx' -> LspClient
     this._starting = new Map(); // 'sv' | 'vhdl' | 'dslx' -> Promise<LspClient>
+    this._lastDiagnostics = new Map(); // uriStr -> { key, diagnostics }
   }
 
   static getKeyForLanguage(languageId, fsPath = '') {
@@ -124,6 +125,11 @@ class HdlLspManager {
     return client && client.isReady() ? client : null;
   }
 
+  getLastDiagnostics(uriStr) {
+    const entry = this._lastDiagnostics.get(String(uriStr || ''));
+    return entry ? entry.diagnostics : [];
+  }
+
   async startServer(key, { command, args = [], cwd, rootUri, env }) {
     if (this._starting.has(key)) {
       return this._starting.get(key);
@@ -141,7 +147,11 @@ class HdlLspManager {
       cwd,
       env,
       logger: this.logger,
-      onDiagnostics: (uri, diags) => this.onDiagnostics(key, uri, diags),
+      onDiagnostics: (uri, diags) => {
+        const list = Array.isArray(diags) ? diags : [];
+        this._lastDiagnostics.set(String(uri || ''), { key, diagnostics: list });
+        this.onDiagnostics(key, uri, list);
+      },
       onStateChange: (state) => {
         this.onOwnershipChange(key, state === 'ready', name);
       }
@@ -165,7 +175,8 @@ class HdlLspManager {
     if (!doc || !doc.uri || doc.uri.scheme !== 'file') return false;
     const client = this.getClientForLanguage(doc.languageId, doc.uri.fsPath);
     if (!client) return false;
-    return client.didOpen(doc.uri.toString(), doc.languageId, doc.version || 1, doc.getText());
+    client.ensureOpen(doc.uri.toString(), doc.languageId, doc.version || 1, doc.getText());
+    return true;
   }
 
   notifyChange(event) {
@@ -201,9 +212,11 @@ class HdlLspManager {
 
   notifyClose(doc) {
     if (!doc || !doc.uri || doc.uri.scheme !== 'file') return false;
+    const uriStr = doc.uri.toString();
+    this._lastDiagnostics.delete(uriStr);
     const client = this.getClientForLanguage(doc.languageId, doc.uri.fsPath);
     if (!client) return false;
-    return client.didClose(doc.uri.toString());
+    return client.didClose(uriStr);
   }
 
   syncOpenDocuments(textDocuments = []) {
@@ -221,6 +234,7 @@ class HdlLspManager {
     }
     await Promise.allSettled(stops);
     this.clients.clear();
+    this._lastDiagnostics.clear();
   }
 }
 

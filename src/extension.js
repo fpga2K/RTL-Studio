@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
-const { elaborateModule, estimateGateStats, extractModuleName, findInstantiatedDut, isVhdlFile, collectProjectFiles } = require('./yosysRunner');
+const { elaborateModule, estimateGateStats, extractModuleName, findInstantiatedDut, isVhdlFile, collectProjectFiles, resolveDesignClosure } = require('./yosysRunner');
 const { generateVhdlBlackboxStubs } = require('./vhdlStubGen');
 const { ArtifactCache, computeFilesHash } = require('./artifactCache');
 const { extractFsm, detectFsmVariables, computeFsmDotLayout } = require('./fsmExtractor');
@@ -145,6 +145,20 @@ function getActiveProjectVhdlFiles(pm) {
     for (const f of pm.getProjectSourceFiles()) addIfVhdl(f);
   }
   return out;
+}
+
+/**
+ * Verilog/SystemVerilog files where a module missing from the opened file's own folder
+ * may be defined: the active project's sources, or the whole index without a project.
+ */
+function getModuleSearchFiles(pm) {
+  const files = [];
+  if (pm && typeof pm.getProjectSourceFiles === 'function') files.push(...pm.getProjectSourceFiles());
+  if (pm && typeof pm.getResolvedLibraryFiles === 'function') {
+    files.push(...pm.getResolvedLibraryFiles().map(f => f.absPath));
+  }
+  if (files.length === 0 && activeHdlIndex) files.push(...activeHdlIndex.fileData.keys());
+  return files.filter(f => f && !isVhdlFile(f));
 }
 
 /**
@@ -618,6 +632,7 @@ async function loadAndRenderFsm(context, filePath, text, stateVar, language, ran
 }
 
 function getWebviewHtml(context, webview) {
+  const routerUri = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'archRouter.js'));
   const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.js'));
   const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'webview.css'));
   const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -654,6 +669,8 @@ function getWebviewHtml(context, webview) {
     </div>
     <div id="controls">
       <input id="searchBox" type="text" placeholder="Search blocks, nets, ports..." />
+      <button id="btnArch" title="Block level only: submodules and how they connect, without gates">Block View</button>
+      <button id="btnLogic" class="hidden" title="Show or hide the registers and logic written in this module itself">Show logic</button>
       <button id="btnStats" title="Show Yosys / GHDL cell and gate count statistics">Stats</button>
       <button id="btnClkRst" title="Toggle clock/reset nets">Hide clk/rst</button>
       <button id="btnFit" title="Fit diagram to view">Fit</button>
@@ -663,6 +680,7 @@ function getWebviewHtml(context, webview) {
       <button id="btnExport" title="Save SVG">Export SVG</button>
     </div>
   </div>
+  <div id="blackboxBar" class="hidden"></div>
   <div id="canvasWrap">
     <div id="loadingOverlay" class="hidden">Elaborating RTL with Yosys read_slang…</div>
     <aside id="statsDrawer" class="hidden" aria-label="Design Statistics">
@@ -680,6 +698,7 @@ function getWebviewHtml(context, webview) {
     <span id="inspectorText">Click any block, port, or net to jump to its source code. Double-click a submodule to dive in.</span>
     <button id="btnGoToDef" class="hidden">Open Submodule Definition</button>
   </div>
+  <script nonce="${nonce}" src="${routerUri}"></script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
@@ -693,14 +712,17 @@ function isEmptySchematicGraph(g) {
   );
 }
 
-function computeSchematicCacheKey({ targetFile, modName, standards, toolArgs, toolchain, extraVhdlFiles = [] }) {
+function computeSchematicCacheKey({ targetFile, modName, standards, toolArgs, toolchain, extraVhdlFiles = [], searchFiles = [] }) {
   const projFiles = collectProjectFiles(targetFile).files;
+  if (!isVhdlFile(targetFile)) {
+    projFiles.push(...resolveDesignClosure({ targetFile, topModule: modName, files: projFiles, searchFiles }).extraFiles);
+  }
   return computeFilesHash({
     kind: 'schematicGraph',
     topModule: modName,
     files: [...projFiles, ...extraVhdlFiles],
     extra: {
-      schemaVersion: 2,
+      schemaVersion: 13,
       targetFile: path.resolve(targetFile),
       standards,
       toolArgs,
@@ -780,8 +802,11 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
 
       if (!currentGraph) return;
 
+      // Merged blocks and connections exist only in the architecture views.
+      const findIn = (list, id) => [currentGraph, currentGraph && currentGraph.architecture, currentGraph && currentGraph.architectureWithLogic]
+        .filter(Boolean).flatMap(g => g[list]).find(x => x.id === id);
       if (msg.type === 'selectBlock') {
-        const block = currentGraph.blocks.find(b => b.id === msg.id);
+        const block = findIn('blocks', msg.id);
         if (!block) return;
         const loc = (block.src && block.src[0]) || block.defSrc || currentGraph.moduleSrc;
         await revealSourceLocation(loc, block.displayName, block.isSubmodule);
@@ -791,27 +816,37 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
         const loc = block.defSrc || (block.src && block.src[0]);
         await revealSourceLocation(loc, block.type, false);
       } else if (msg.type === 'selectNet') {
-        const net = currentGraph.nets.find(n => n.id === msg.id);
+        const net = findIn('nets', msg.id);
         if (!net) return;
         let loc = net.src && net.src[0];
         if (!loc && net.driver) {
           if (net.driver.isTopPort) {
-            const p = currentGraph.topPorts.find(tp => tp.id === net.driver.nodeId);
+            const p = findIn('topPorts', net.driver.nodeId);
             loc = p && p.src && p.src[0];
           } else {
-            const b = currentGraph.blocks.find(bl => bl.id === net.driver.nodeId);
+            const b = findIn('blocks', net.driver.nodeId);
             loc = b && b.src && b.src[0];
           }
         }
         await revealSourceLocation(loc || currentGraph.moduleSrc, net.name, false);
       } else if (msg.type === 'selectPort') {
-        const port = currentGraph.topPorts.find(p => p.id === msg.id);
+        const port = findIn('topPorts', msg.id);
         if (!port) return;
         const loc = (port.src && port.src[0]) || currentGraph.moduleSrc;
         await revealSourceLocation(loc, port.name, false);
       } else if (msg.type === 'diveSubmodule') {
         const block = currentGraph.blocks.find(b => b.id === msg.id);
         if (!block || !block.isSubmodule) return;
+        if (block.isBlackbox && block.blackboxReason !== 'excluded') {
+          vscode.window.showInformationMessage(
+            `'${block.type}' is a black box: ${block.blackboxReason === 'vendor'
+              ? 'it is an FPGA primitive.'
+              : block.blackboxReason === 'stub'
+                ? 'the project only contains an empty stub for it.'
+                : 'no source for it was found. Add its folder under RTL Source Folders to see inside.'}`
+          );
+          return;
+        }
         const subFile = (block.defSrc && block.defSrc.file) || currentTargetFile;
         // GHDL names elaborated submodule modules `<entity>_B<arch>`, which is not a
         // valid elaboration target; use the entity declared in the submodule file.
@@ -852,6 +887,12 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
           const toolArgs = getToolArgs(activeProjectManager);
           const yosysPath = getYosysPath();
           const projFiles = collectProjectFiles(currentTargetFile).files;
+          const searchFiles = getModuleSearchFiles(activeProjectManager);
+          if (!isVhdlFile(currentTargetFile)) {
+            projFiles.push(...resolveDesignClosure({
+              targetFile: currentTargetFile, topModule: reqMod, files: projFiles, searchFiles
+            }).extraFiles);
+          }
           const extraVhdlFiles = !isVhdlFile(currentTargetFile)
             ? getActiveProjectVhdlFiles(activeProjectManager)
             : [];
@@ -871,7 +912,9 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
               logger: activeLogger,
               languageStandards: standards,
               toolArgs,
-              extraVhdlFiles
+              extraVhdlFiles,
+              searchFiles,
+              slangPath: getToolchain().slang
             });
             cache.set(gateCacheKey, gateStats);
           } else if (activeLogger) {
@@ -909,6 +952,7 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
   const extraVhdlFiles = !isVhdlFile(targetFile)
     ? getActiveProjectVhdlFiles(activeProjectManager)
     : [];
+  const searchFiles = getModuleSearchFiles(activeProjectManager);
   const cache = getArtifactCache(context);
   const graphCacheKey = computeSchematicCacheKey({
     targetFile,
@@ -916,7 +960,8 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
     standards,
     toolArgs,
     toolchain,
-    extraVhdlFiles
+    extraVhdlFiles,
+    searchFiles
   });
 
   let cachedGraph = mode !== 'reload' ? (graphCache.get(graphCacheKey) || cache.get(graphCacheKey)) : null;
@@ -938,7 +983,8 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
         toolchain,
         languageStandards: standards,
         toolArgs,
-        extraVhdlFiles
+        extraVhdlFiles,
+        searchFiles
       });
       if (!isEmptySchematicGraph(graph)) {
         graphCache.set(graphCacheKey, graph);
@@ -1008,12 +1054,14 @@ function setStatusReady(hdlIndex) {
 
 let activeLogger = null;
 let activeProjectManager = null;
+let activeHdlIndex = null;
 let activeLspManager = null;
 let activeMcpServer = null;
 let activeWcpClient = null;
 
 function activate(context) {
   const hdlIndex = new HdlProjectIndex();
+  activeHdlIndex = hdlIndex;
   const primaryRoot = (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders[0])
     ? vscode.workspace.workspaceFolders[0].uri.fsPath
     : '';
@@ -1055,6 +1103,10 @@ function activate(context) {
     getLanguageStandards: (filePath) => projectManager.getEffectiveLanguageStandardsForFile(filePath),
     getToolArgs: () => getToolArgs(projectManager),
     getProjectVhdlFiles: () => getActiveProjectVhdlFiles(projectManager),
+    getXlsConfig: () => getXlsConfig(),
+    shouldSuppressForLsp: (filePath, langId) => Boolean(
+      isDslxFile(filePath) && activeLspManager && activeLspManager.isLanguageServed(langId || 'dslx', filePath)
+    ),
     onStart: (msg) => setStatusBusy(msg),
     onEnd: () => setStatusReady(hdlIndex),
     logger
@@ -1091,12 +1143,15 @@ function activate(context) {
       if (isHdlFile(doc.uri.fsPath, txt)) {
         hdlIndex.indexFileText(doc.uri.fsPath, txt);
         hierarchyProvider.refresh();
+        if (isDslxFile(doc.uri.fsPath)) {
+          ensureExternalLspSettingEnabledForDslx().catch(() => {});
+        }
         if (activeLspManager) {
           if (!activeLspManager.notifyOpen(doc)) {
             ensureExternalLspForDoc(doc).catch(() => {});
           }
         }
-        if (!isPypelinecFile(doc.uri.fsPath, txt) && !isDslxFile(doc.uri.fsPath)) {
+        if (!isPypelinecFile(doc.uri.fsPath, txt)) {
           diagManager.scheduleLint(doc, 400, { isOpenEvent: true });
         }
       }
@@ -1110,6 +1165,16 @@ function activate(context) {
       diagManager.invalidateCache();
       captureSettingsIntoFile(projectManager);
       configProvider.refresh();
+      if (
+        e && e.affectsConfiguration && (
+          e.affectsConfiguration('rtlStudio.xlsPath') ||
+          e.affectsConfiguration('rtlStudio.dslxLsPath') ||
+          e.affectsConfiguration('rtlStudio.dslxStdlibPath') ||
+          e.affectsConfiguration('rtlStudio.enableExternalLsp')
+        )
+      ) {
+        startExternalLspsIfEnabled().catch(() => {});
+      }
     });
     context.subscriptions.push(configSub);
   }
@@ -1139,7 +1204,7 @@ function activate(context) {
           hdlIndex.indexFileText(doc.uri.fsPath, doc.getText());
         }, 180);
         changeIndexTimers.set(key, timer);
-        if (!isPypelinecFile(doc.uri.fsPath, txt) && !isDslxFile(doc.uri.fsPath)) {
+        if (!isPypelinecFile(doc.uri.fsPath, txt)) {
           diagManager.scheduleLint(doc, 450, { isChangeEvent: true });
         }
       }
@@ -1159,7 +1224,21 @@ function activate(context) {
         }
         hdlIndex.indexFileText(doc.uri.fsPath, txt);
         hierarchyProvider.refresh();
-        if (!isPypelinecFile(doc.uri.fsPath, txt) && !isDslxFile(doc.uri.fsPath)) {
+        if (isDslxFile(doc.uri.fsPath) && activeLspManager && activeLspManager.isLanguageServed(doc.languageId, doc.uri.fsPath)) {
+          const cached = activeLspManager.getLastDiagnostics(doc.uri.toString());
+          const base = path.basename(doc.uri.fsPath);
+          if (cached.length > 0) {
+            logger.warn(`dslx_ls diagnostics on save for ${base} (${cached.length} issue${cached.length === 1 ? '' : 's'}):`);
+            for (const d of cached.slice(0, 10)) {
+              const ln = ((d.range && d.range.start && d.range.start.line) || 0) + 1;
+              const col = ((d.range && d.range.start && d.range.start.character) || 0) + 1;
+              logger.warn(`  ${base}:${ln}:${col} ${d.message || ''}`);
+            }
+          } else {
+            logger.info(`dslx_ls check on save for ${base} (0 diagnostics)`);
+          }
+        }
+        if (!isPypelinecFile(doc.uri.fsPath, txt)) {
           diagManager.scheduleLint(doc, 250);
         }
         if (fsmPanel && fsmSession && path.resolve(doc.uri.fsPath) === path.resolve(fsmSession.filePath)) {
@@ -1270,13 +1349,15 @@ function activate(context) {
         try {
           const standards = projectManager.getEffectiveLanguageStandardsForFile(file);
           const vhFiles = !isVhdlFile(file) ? extraVhdlFiles : [];
+          const searchFiles = getModuleSearchFiles(projectManager);
           const key = computeSchematicCacheKey({
             targetFile: file,
             modName: moduleName,
             standards,
             toolArgs,
             toolchain,
-            extraVhdlFiles: vhFiles
+            extraVhdlFiles: vhFiles,
+            searchFiles
           });
           const g = await elaborateModule({
             yosysPath: toolchain.yosys,
@@ -1286,7 +1367,8 @@ function activate(context) {
             toolchain,
             languageStandards: standards,
             toolArgs,
-            extraVhdlFiles: vhFiles
+            extraVhdlFiles: vhFiles,
+            searchFiles
           });
           if (!isEmptySchematicGraph(g)) {
             graphCache.set(key, g);
@@ -1677,10 +1759,12 @@ function activate(context) {
   const getXlsConfig = () => {
     const cfg = vscode.workspace.getConfiguration('rtlStudio');
     const toolArgs = getToolArgs(projectManager);
-    const xlsPath = cfg.get('xlsPath', '') || '';
+    const pmSettings = typeof projectManager.getSettings === 'function' ? projectManager.getSettings() : null;
+    const xlsPath = cfg.get('xlsPath', '') || (pmSettings && pmSettings.toolchain && pmSettings.toolchain.xlsPath) || '';
     const xlsTc = resolveXlsToolchain(xlsPath);
     return {
       xlsPath,
+      xlsTc,
       generator: cfg.get('xlsGenerator', 'pipeline') || 'pipeline',
       delayModel: cfg.get('xlsDelayModel', 'unit') || 'unit',
       pipelineStages: Number(cfg.get('xlsPipelineStages', 1)) || 1,
@@ -3021,12 +3105,35 @@ function activate(context) {
       try {
         const uri = vscode.Uri.parse(uriStr);
         const label = key === 'vhdl' ? 'vhdl_ls' : (key === 'dslx' ? 'dslx_ls' : 'slang-server');
-        lspDiagnostics.set(uri, toVscodeDiagnostics(diags, label));
-      } catch (_) {}
+        const vsDiags = toVscodeDiagnostics(diags, label);
+        lspDiagnostics.set(uri, vsDiags);
+        if (logger) {
+          const base = path.basename(uri.fsPath || uriStr);
+          if (vsDiags.length > 0) {
+            logger.warn(`${label} reported ${vsDiags.length} diagnostic${vsDiags.length === 1 ? '' : 's'} in ${base}:`);
+            for (const dg of vsDiags.slice(0, 10)) {
+              const ln = dg.range.start.line + 1;
+              const col = dg.range.start.character + 1;
+              logger.warn(`  ${base}:${ln}:${col} ${dg.message}`);
+            }
+          } else if (key === 'dslx') {
+            logger.info(`${label} cleared diagnostics for ${base} (0 issues)`);
+          }
+        }
+      } catch (err) {
+        if (logger) logger.warn(`Failed to apply ${key} LSP diagnostics for ${uriStr}: ${err && err.message ? err.message : err}`);
+      }
     },
     onOwnershipChange: (key, isReady, serverName) => {
       if (logger) {
         logger.info(`External LSP ${serverName} (${key}) is now ${isReady ? 'ready' : 'inactive'}.`);
+      }
+      if (key === 'dslx' && isReady && diagManager && diagManager.collection) {
+        for (const doc of vscode.workspace.textDocuments || []) {
+          if (doc && doc.uri && doc.uri.scheme === 'file' && isDslxFile(doc.uri.fsPath)) {
+            diagManager.collection.delete(doc.uri);
+          }
+        }
       }
     }
   });
@@ -3034,12 +3141,20 @@ function activate(context) {
 
   const startDslxLsp = async (extraSearchDir = '') => {
     const cfg = vscode.workspace.getConfiguration('rtlStudio');
-    if (!cfg.get('enableExternalLsp', true)) return;
+    if (!cfg.get('enableExternalLsp', true)) {
+      logger.info('External LSP (dslx_ls) is disabled; using built-in XLS DSLX linter for live diagnostics.');
+      return;
+    }
     const cwd = primaryRoot || extraSearchDir || process.cwd();
     const rootUri = vscode.Uri.file(cwd).toString();
-    const xlsTc = resolveXlsToolchain(cfg.get('xlsPath', '') || '');
+    const pmSettings = typeof projectManager.getSettings === 'function' ? projectManager.getSettings() : null;
+    const configuredXlsPath = cfg.get('xlsPath', '') || (pmSettings && pmSettings.toolchain && pmSettings.toolchain.xlsPath) || '';
+    const xlsTc = resolveXlsToolchain(configuredXlsPath);
     const dslxLsBin = resolveOptionalBin(cfg.get('dslxLsPath', '') || xlsTc.dslxLs, 'dslx_ls');
-    if (!dslxLsBin) return;
+    if (!dslxLsBin) {
+      logger.warn('dslx_ls binary not found; falling back to built-in XLS DSLX linter (ir_converter_main).');
+      return;
+    }
     const dslxStdlib = cfg.get('dslxStdlibPath', '') || xlsTc.stdlibDir || '';
     const dslxArgs = [];
     if (dslxStdlib) dslxArgs.push(`--stdlib_path=${dslxStdlib}`);
@@ -3047,6 +3162,7 @@ function activate(context) {
     if (searchPaths.length > 0) {
       dslxArgs.push(`--dslx_path=${[...new Set(searchPaths)].join(':')}`);
     }
+    logger.cmd(dslxLsBin, dslxArgs, cwd);
     await lspManager.startServer('dslx', {
       command: dslxLsBin,
       args: dslxArgs,
@@ -3055,15 +3171,37 @@ function activate(context) {
       env: getToolEnv()
     }).then(() => {
       lspManager.syncOpenDocuments(vscode.workspace.textDocuments);
-    }).catch((err) => logger.warn(`dslx_ls did not start: ${err.message}`));
+    }).catch((err) => logger.warn(`dslx_ls did not start (using built-in DSLX linter): ${err.message}`));
+  };
+
+  let enablingDslxLspPromise = null;
+  const ensureExternalLspSettingEnabledForDslx = async () => {
+    const cfg = vscode.workspace.getConfiguration('rtlStudio');
+    const info = typeof cfg.inspect === 'function' ? cfg.inspect('enableExternalLsp') : null;
+    if (typeof cfg.update !== 'function' || (info && info.globalValue === true)) return;
+    if (!enablingDslxLspPromise) {
+      enablingDslxLspPromise = Promise.resolve(
+        cfg.update('enableExternalLsp', true, vscode.ConfigurationTarget.Global)
+      ).then(() => {
+        logger.info('Set rtlStudio.enableExternalLsp = true in User Settings for DSLX (.x) live diagnostics.');
+      }).catch((err) => {
+        logger.warn(`Could not update rtlStudio.enableExternalLsp in User Settings: ${err && err.message ? err.message : err}`);
+      }).finally(() => {
+        enablingDslxLspPromise = null;
+      });
+    }
+    await enablingDslxLspPromise;
   };
 
   const ensureExternalLspForDoc = async (doc) => {
     if (!doc || !doc.uri || doc.uri.scheme !== 'file') return;
     const key = HdlLspManager.getKeyForLanguage(doc.languageId, doc.uri.fsPath);
-    if (!key || lspManager.isLanguageServed(doc.languageId, doc.uri.fsPath)) return;
+    if (!key) return;
     if (key === 'dslx') {
-      await startDslxLsp(path.dirname(doc.uri.fsPath));
+      await ensureExternalLspSettingEnabledForDslx();
+      if (!lspManager.isLanguageServed(doc.languageId, doc.uri.fsPath)) {
+        await startDslxLsp(path.dirname(doc.uri.fsPath));
+      }
     }
   };
 
@@ -3218,7 +3356,7 @@ function activate(context) {
 
   // --- v0.10.0 Track 2: Built-In Read-Only MCP Server (127.0.0.1) ---
   const buildMcpRouter = () => new McpRouter({
-    serverVersion: '0.12.5',
+    serverVersion: '0.12.6',
     workspaceRoots: [primaryRoot, ...projectManager.getResolvedSourceFolders().map(sf => sf.absPath)].filter(Boolean),
     handlers: {
       rtl_list_projects: async () => ({
@@ -3295,7 +3433,7 @@ function activate(context) {
             blockCount: (currentGraph.blocks || []).length,
             netCount: (currentGraph.nets || []).length,
             ports: (currentGraph.topPorts || []).slice(0, args.maxItems || 100),
-            blocks: (currentGraph.blocks || []).slice(0, args.maxItems || 100).map(b => ({ id: b.id, name: b.displayName || b.name, type: b.type, isSubmodule: Boolean(b.isSubmodule) }))
+            blocks: (currentGraph.blocks || []).slice(0, args.maxItems || 100).map(b => ({ id: b.id, name: b.displayName || b.name, type: b.type, isSubmodule: Boolean(b.isSubmodule), isBlackbox: Boolean(b.isBlackbox) }))
           };
         }
         return { moduleName: target, cached: false, message: 'Open the schematic for this module first to inspect its summary.' };
@@ -3541,7 +3679,7 @@ function activate(context) {
     const activeDoc = vscode.window.activeTextEditor && vscode.window.activeTextEditor.document;
     if (activeDoc && activeDoc.uri && activeDoc.uri.scheme === 'file') {
       const activeTxt = activeDoc.getText();
-      if (!isPypelinecFile(activeDoc.uri.fsPath, activeTxt) && !isDslxFile(activeDoc.uri.fsPath)) {
+      if (!isPypelinecFile(activeDoc.uri.fsPath, activeTxt)) {
         diagManager.scheduleLint(activeDoc, 300, { isOpenEvent: true });
       }
     }

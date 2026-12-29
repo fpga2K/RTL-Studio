@@ -214,3 +214,73 @@ process.exit(hasErr ? 1 : 0);
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('live DSLX linting reports and clears unsaved .x diagnostics and respects LSP suppression', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-studio-live-dslx-'));
+  const dslxFile = path.join(tmpDir, 'sort.x');
+  const fakeIrConv = path.join(tmpDir, 'fake-ir-converter.js');
+  const logs = [];
+
+  fs.writeFileSync(dslxFile, 'pub fn id(x: u32) -> u32 { x }\n', 'utf8');
+  writeExecutable(fakeIrConv, `#!${process.execPath}
+const fs = require('fs');
+const args = process.argv.slice(2);
+const target = args.find(a => a.endsWith('.x'));
+const txt = fs.readFileSync(target, 'utf8');
+if (txt.includes('BAD_DSLX')) {
+  const real = fs.realpathSync(target);
+  process.stderr.write(real + ':2:3-2:11\\n');
+  process.stderr.write('~~~~~~~~^------^ ParseError: Expected \\';\\', got \\'BAD_DSLX\\'\\n');
+  process.exit(1);
+}
+process.stdout.write('package sort\\n');
+process.exit(0);
+`);
+
+  let lspServing = false;
+  const manager = new HdlDiagnosticsManager(() => '', {
+    getXlsConfig: () => ({ xlsTc: { irConverter: fakeIrConv, stdlibDir: '' }, dslxStdlibPath: '' }),
+    shouldSuppressForLsp: () => lspServing,
+    logger: {
+      cmd: () => {},
+      info: (m) => logs.push(m),
+      warn: (m) => logs.push(m)
+    }
+  });
+  let svCalled = 0;
+  manager._lintSv = () => { svCalled += 1; };
+
+  try {
+    await waitForEnd(manager, () => {
+      manager.lintFile(dslxFile, {
+        unsavedText: 'pub fn id(x: u32) -> u32 {\n  BAD_DSLX\n}\n'
+      });
+    });
+
+    assert.equal(svCalled, 0, 'slang must never be called for .x files');
+    const diagsErr = manager.collection.get(path.resolve(dslxFile));
+    assert.equal(diagsErr.length, 1);
+    assert.equal(diagsErr[0].source, 'RTL Studio (dslx)');
+    assert.equal(diagsErr[0].code, 'ParseError');
+    assert.equal(diagsErr[0].range.start.line, 1);
+    assert.ok(logs.some(m => m.includes('DSLX lint found 1 diagnostic')), 'Output logger must report DSLX errors');
+
+    await waitForEnd(manager, () => {
+      manager.lintFile(dslxFile, {
+        unsavedText: 'pub fn id(x: u32) -> u32 { x }\n'
+      });
+    });
+    assert.deepEqual(manager.collection.get(path.resolve(dslxFile)), []);
+
+    lspServing = true;
+    let dslxCalled = 0;
+    manager._lintDslx = () => { dslxCalled += 1; };
+    manager.lintFile(dslxFile, { unsavedText: 'BAD_DSLX' });
+    assert.equal(dslxCalled, 0, 'built-in DSLX linter should defer when dslx_ls is serving');
+    manager.lintFile(dslxFile, { force: true, unsavedText: 'BAD_DSLX' });
+    assert.equal(dslxCalled, 1, 'forced lint should still run when requested');
+  } finally {
+    manager.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.6 — Architecture View, Datapath View, Black-Box Stubs & DSLX Live Diagnostics Improvements
+- **Architecture View, Datapath View, Improved Wire Rendering & Black-Box Stubs (`src/architectureGraph.js`, `src/datapath.js`, `src/blackboxStubs.js`, `media/archRouter.js`, `media/webview.js`, `media/webview.css`, `src/yosysRunner.js`, `src/extension.js`, `src/hdlHierarchyView.js`, `src/slangTbRunner.js`, `src/vhdlStubGen.js`, `src/vhdlTbRunner.js`, merged from `BharathS11/RTL-Studio` #6):**
+  - Added **Block View** (`#btnArch`) in the schematic viewer to display block-level submodule connections without gate clutter, stacking repeated instances, bundling related signals, routing wires cleanly around blocks (`media/archRouter.js`), and marking gate/register paths as dashed *via logic* connections with a **Show logic** (`#btnLogic`) toggle.
+  - Added **Datapath View** (`src/datapath.js`) for compute-heavy leaf modules (e.g., filters, butterflies), grouping registers, delay lines, multipliers, and adders under their source names with stacked generate-loop copies.
+  - Added automatic **Black-Box Stubs** (`src/blackboxStubs.js` + `resolveDesignClosure()`) for missing modules, FPGA primitives, empty Vivado stubs, and uncompilable files, drawing them as solid black boxes with inferred pin widths/directions, listing them in `#blackboxBar`, and elaborating only the active module on screen for faster rendering on large designs (cache `schemaVersion: 13`).
+- **Auto-Enable `rtlStudio.enableExternalLsp` in User Settings (`src/extension.js`):**
+  - Opening or focusing any Google XLS DSLX (`.x`) file (including `.x` tabs already open on VS Code activation) now automatically writes `"rtlStudio.enableExternalLsp": true` to VS Code User (Global) Settings via `vscode.ConfigurationTarget.Global` so `dslx_ls` live diagnostics activate immediately without manual settings edits.
+- **Dual-Layer Live DSLX Diagnostics (`src/xlsSupport.js`, `src/hdlDiagnostics.js`, `src/extension.js`):**
+  - Added `parseXlsDiagnostics()` in `src/xlsSupport.js` and built-in `_lintDslx()` in `HdlDiagnosticsManager` using `ir_converter_main --dslx_stdlib_path=... --dslx_path=<cwd>` over unsaved shadow buffers (remapping temp paths back to the open `.x` file and never invoking `slang` or `ghdl`).
+  - Automatically suppresses the fallback linter (and clears stale fallback entries) whenever `dslx_ls` is actively serving `.x` files, while ensuring `.x` syntax and type errors still surface live and on save even if `dslx_ls` is unavailable or fails to start.
+  - Resolved `xlsPath` with fallback to `.rtl-studio.json` (`settings.toolchain.xlsPath`) so `dslx_ls` and `ir_converter_main` are found even when configured only in the workspace project file.
+- **Output-Channel Diagnostic Logging & Duplicate `didOpen` Fix (`src/hdlLspManager.js`, `src/extension.js`):**
+  - Updated `HdlLspManager.notifyOpen()` to use `client.ensureOpen(...)` (preventing duplicate `textDocument/didOpen` notifications that could stall `dslx_ls`) and cached the latest per-URI diagnostics (`getLastDiagnostics()`).
+  - Logged `dslx_ls` and built-in DSLX diagnostics live and on file save (as well as `dslx_ls` launch commands and fallback notices) directly to **Output → RTL Studio**.
+- **Tests:** Added `test/blackboxAndArchitecture.test.js` (14 tests covering design closure, Vivado stubs, type sizing, black-box driver inference, architecture lane stacking/routing, datapath grouping, and wire branching) and expanded `test/xlsSupport.test.js`, `test/liveLinting.test.js`, and `test/lspAndVerible.test.js`.
+
 ## 0.12.5 — Fix False `slang` Errors on DSLX (`.x`) Files & Reliable Live `dslx_ls` Diagnostics
 - **Fix (`slang` Running on `.x` / PipelineC / Pypeline Files, `src/hdlDiagnostics.js`, `src/extension.js`):**
   - Added `_isLintableHdlFile()` in `HdlDiagnosticsManager` so `scheduleLint()` and `lintFile()` only invoke `slang` on Verilog/SystemVerilog files (`SV_EXTS`) and `ghdl` on VHDL files (`isVhdlFile`), explicitly skipping `.x` (DSLX), PipelineC, and Pypeline files and clearing any stale diagnostics from the SV/VHDL collection.

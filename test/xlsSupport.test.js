@@ -14,6 +14,7 @@ const {
   buildXlsInterpreterArgs,
   buildXlsIrConvertArgs,
   hasTopEntityInXlsIr,
+  parseXlsDiagnostics,
   buildXlsOptArgs,
   buildXlsCodegenArgs,
   parseVerilogModulePorts,
@@ -281,10 +282,10 @@ test('numberHover parses DSLX typed numeric literals', () => {
   assert.equal(bin.width, 12);
 });
 
-test('package.json and DSLX grammar/config files are valid for v0.12.5', () => {
+test('package.json and DSLX grammar/config files are valid for v0.12.6', () => {
   const root = path.join(__dirname, '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '0.12.5');
+  assert.equal(pkg.version, '0.12.6');
   assert.ok(pkg.contributes.languages.some(l => l.id === 'dslx' && l.extensions.includes('.x')));
   assert.ok(pkg.contributes.grammars.some(g => g.language === 'dslx'));
   assert.ok(pkg.contributes.commands.some(c => c.command === 'rtlStudio.xlsFullFlow'));
@@ -344,6 +345,46 @@ pub fn bitonic_sort_8(array: u32[8]) -> u32[8] {
   assert.equal(hasTopEntityInXlsIr('package bitonic_sort\n'), false);
   assert.equal(hasTopEntityInXlsIr('package bitonic_sort\n\ntop fn __bitonic_sort__bitonic_sort_8(a: bits[32][8]) -> bits[32][8] {}\n'), true);
   assert.equal(hasTopEntityInXlsIr('package p\n\ntop proc __p__worker_0_next() {}\n'), true);
+});
+
+test('parseXlsDiagnostics parses ParseError, TypeInferenceError, and clean stderr', () => {
+  assert.deepEqual(parseXlsDiagnostics(''), []);
+
+  const parseErr = [
+    '/tmp/bitonic_sort.x:31:5-31:8',
+    '0030:   let x = u32:1',
+    '0031:   let y = u32:2;',
+    '~~~~~~~~~~^-^ ParseError: Expected \';\', got \'keyword:let\'',
+    'Error: INVALID_ARGUMENT: ParseError: /tmp/bitonic_sort.x:31:5-31:8 Expected \';\', got \'keyword:let\''
+  ].join('\n');
+  const d1 = parseXlsDiagnostics(parseErr);
+  assert.equal(d1.length, 1);
+  assert.equal(d1[0].file, '/tmp/bitonic_sort.x');
+  assert.equal(d1[0].startLine, 30);
+  assert.equal(d1[0].startCol, 4);
+  assert.equal(d1[0].endLine, 30);
+  assert.equal(d1[0].endCol, 7);
+  assert.equal(d1[0].code, 'ParseError');
+  assert.equal(d1[0].severity, 'error');
+  assert.match(d1[0].message, /Expected ';', got 'keyword:let'/);
+
+  const typeErr = [
+    '/tmp/bitonic_sort.x:29:32-29:40',
+    '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^------^ TypeInferenceError: size mismatch: uN[32] vs. uN[8]',
+    'Error: INVALID_ARGUMENT: TypeInferenceError: size mismatch: uN[32] vs. uN[8] [status_payload=\'foo\']'
+  ].join('\n');
+  const d2 = parseXlsDiagnostics(typeErr);
+  assert.equal(d2.length, 1);
+  assert.equal(d2[0].code, 'TypeInferenceError');
+  assert.equal(d2[0].message, 'size mismatch: uN[32] vs. uN[8]');
+
+  const tupleErr = [
+    '/tmp/bitonic_sort.x:40:17-40:27',
+    '~~~~~~~~~~~~~~~~~~~~~~^--------^ TypeInferenceError: /tmp/bitonic_sort.x:41:20-56:14 Cannot match a 2-element tuple to 0 values.'
+  ].join('\n');
+  const d3 = parseXlsDiagnostics(tupleErr);
+  assert.equal(d3.length, 1);
+  assert.equal(d3[0].message, 'Cannot match a 2-element tuple to 0 values.');
 });
 
 test('scripts/install-xls.sh uses exact google/xls Bazel target paths', () => {

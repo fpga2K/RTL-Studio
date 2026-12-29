@@ -537,6 +537,102 @@ function hasTopEntityInXlsIr(irText) {
   return /^\s*top\s+(?:fn|proc|block)\b/m.test(String(irText || ''));
 }
 
+/**
+ * Parse Google XLS DSLX diagnostics (`ParseError`, `TypeInferenceError`, `ScanError`, etc.)
+ * emitted on stderr by `ir_converter_main` or `interpreter_main`.
+ * Returns 0-indexed `{ file, startLine, startCol, endLine, endCol, severity, code, message }[]`.
+ */
+function parseXlsDiagnostics(stderrText) {
+  const text = String(stderrText || '');
+  if (!text.trim()) return [];
+  const lines = text.split(/\r?\n/);
+  const diags = [];
+  const seen = new Set();
+
+  const pushDiag = ({ file, startLine, startCol, endLine, endCol, severity, code, message }) => {
+    const cleanMsg = String(message || '')
+      .replace(/\s*\[status_payload=[\s\S]*$/, '')
+      .replace(/^[^:\s]+:\d+:\d+-\d+:\d+\s+/, '')
+      .trim();
+    if (!cleanMsg) return;
+    const sLine = Math.max(0, startLine);
+    const sCol = Math.max(0, startCol);
+    const eLine = Math.max(sLine, endLine);
+    const eCol = eLine === sLine ? Math.max(sCol + 1, endCol) : Math.max(0, endCol);
+    const key = `${sLine}:${sCol}:${cleanMsg}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    diags.push({
+      file: file || '',
+      startLine: sLine,
+      startCol: sCol,
+      endLine: eLine,
+      endCol: eCol,
+      severity: severity === 'warning' ? 'warning' : 'error',
+      code: code || 'DslxError',
+      message: cleanMsg
+    });
+  };
+
+  let pendingLoc = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const locM = line.match(/^(.+?\.x):(\d+):(\d+)-(\d+):(\d+)\s*$/);
+    if (locM) {
+      pendingLoc = {
+        file: locM[1].trim(),
+        startLine: parseInt(locM[2], 10) - 1,
+        startCol: parseInt(locM[3], 10) - 1,
+        endLine: parseInt(locM[4], 10) - 1,
+        endCol: parseInt(locM[5], 10) - 1
+      };
+      continue;
+    }
+    const caretM = line.match(/^[~\s]*\^[-^]*\s+([A-Za-z0-9_]+(?:Error|Warning)):\s*(.+)$/);
+    if (caretM && pendingLoc) {
+      const code = caretM[1];
+      const sev = /warning$/i.test(code) ? 'warning' : 'error';
+      pushDiag({ ...pendingLoc, severity: sev, code, message: caretM[2] });
+      pendingLoc = null;
+      continue;
+    }
+    if (line.startsWith('Error:')) {
+      pendingLoc = null;
+      if (diags.length === 0) {
+        const errWithLoc = line.match(/^Error:\s*[A-Z_]+:\s*([A-Za-z0-9_]+Error):\s*(.+?\.x):(\d+):(\d+)-(\d+):(\d+)\s+(.+)$/);
+        if (errWithLoc) {
+          pushDiag({
+            file: errWithLoc[2].trim(),
+            startLine: parseInt(errWithLoc[3], 10) - 1,
+            startCol: parseInt(errWithLoc[4], 10) - 1,
+            endLine: parseInt(errWithLoc[5], 10) - 1,
+            endCol: parseInt(errWithLoc[6], 10) - 1,
+            severity: 'error',
+            code: errWithLoc[1],
+            message: errWithLoc[7]
+          });
+        } else {
+          const errGeneric = line.match(/^Error:\s*[A-Z_]+:\s*([A-Za-z0-9_]+Error):\s*(.+)$/);
+          if (errGeneric) {
+            pushDiag({
+              file: '',
+              startLine: 0,
+              startCol: 0,
+              endLine: 0,
+              endCol: 1,
+              severity: 'error',
+              code: errGeneric[1],
+              message: errGeneric[2]
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return diags;
+}
+
 function buildXlsOptArgs({
   irFile,
   optLevel = 3,
@@ -786,6 +882,7 @@ module.exports = {
   buildXlsInterpreterArgs,
   buildXlsIrConvertArgs,
   hasTopEntityInXlsIr,
+  parseXlsDiagnostics,
   buildXlsOptArgs,
   buildXlsCodegenArgs,
   parseVerilogModulePorts,

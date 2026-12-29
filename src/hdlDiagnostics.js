@@ -8,6 +8,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { collectProjectFiles } = require('./yosysRunner');
 const { isVhdlFile, isHdlFile, SV_EXTS, isDslxFile, isPipelinecFile, isPypelineFile } = require('./hdlIndex');
+const { resolveXlsToolchain, parseXlsDiagnostics } = require('./xlsSupport');
 const { computeFilesHash } = require('./artifactCache');
 const { generateVhdlBlackboxStubs } = require('./vhdlStubGen');
 const toolPaths = require('./toolPaths');
@@ -39,10 +40,11 @@ function matchesTempFile(candidatePath, dirty) {
 }
 
 /**
- * Real-time HDL diagnostics provider powered by OSS CAD Suite:
+ * Real-time HDL diagnostics provider powered by OSS CAD Suite & Google XLS:
  *  - `slang` for SystemVerilog / Verilog (project-wide via filelist.f, with
  *    auto-generated Verilog blackbox stubs for any instantiated VHDL entities)
  *  - `ghdl -s --std=08` (or configured project VHDL standard) for VHDL
+ *  - `ir_converter_main` for Google XLS / DSLX (`.x`) when `dslx_ls` is not serving
  *
  * Includes per-file debouncing, live unsaved-buffer linting via temporary shadow
  * files with symlink-safe path remapping, content-hash deduplication, and
@@ -54,6 +56,8 @@ class HdlDiagnosticsManager {
     this.getLanguageStandards = statusCallbacks.getLanguageStandards || (() => ({}));
     this.getToolArgs = statusCallbacks.getToolArgs || (() => ({}));
     this.getProjectVhdlFiles = statusCallbacks.getProjectVhdlFiles || (() => []);
+    this.getXlsConfig = statusCallbacks.getXlsConfig || null;
+    this.shouldSuppressForLsp = statusCallbacks.shouldSuppressForLsp || (() => false);
     this.onStart = statusCallbacks.onStart || (() => {});
     this.onEnd = statusCallbacks.onEnd || (() => {});
     this.logger = statusCallbacks.logger || null;
@@ -109,7 +113,7 @@ class HdlDiagnosticsManager {
 
   _isLintableHdlFile(filePath, text) {
     if (!filePath) return false;
-    if (isDslxFile(filePath)) return false;
+    if (isDslxFile(filePath)) return true;
     if (isPipelinecFile(filePath, text) || isPypelineFile(filePath, text)) return false;
     if (isVhdlFile(filePath)) return true;
     return SV_EXTS.has(path.extname(filePath).toLowerCase());
@@ -124,6 +128,12 @@ class HdlDiagnosticsManager {
     const filePath = doc.uri.fsPath;
     const docText = typeof doc.getText === 'function' ? doc.getText() : '';
     if (!this._isLintableHdlFile(filePath, docText)) {
+      if (this.collection && typeof this.collection.delete === 'function') {
+        this.collection.delete(doc.uri);
+      }
+      return;
+    }
+    if (!force && this.shouldSuppressForLsp(filePath, doc.languageId)) {
       if (this.collection && typeof this.collection.delete === 'function') {
         this.collection.delete(doc.uri);
       }
@@ -154,8 +164,16 @@ class HdlDiagnosticsManager {
       }
       return;
     }
+    if (!force && this.shouldSuppressForLsp(filePath, '')) {
+      if (this.collection && typeof this.collection.delete === 'function') {
+        this.collection.delete(vscode.Uri.file(filePath));
+      }
+      return;
+    }
 
-    if (isVhdlFile(filePath)) {
+    if (isDslxFile(filePath)) {
+      this._lintDslx(filePath, { force, unsavedText });
+    } else if (isVhdlFile(filePath)) {
       this._lintVhdl(filePath, { force, unsavedText });
     } else {
       this._lintSv(filePath, { force, unsavedText });
@@ -420,6 +438,123 @@ class HdlDiagnosticsManager {
             this.collection.set(vscode.Uri.file(f), diags);
           }
           if (this.logger) this.logger.info(`ghdl lint finished for ${path.basename(filePath)} (${totalDiags} diagnostic${totalDiags === 1 ? '' : 's'})`);
+        } finally {
+          dirty.cleanup();
+          this.onEnd();
+        }
+      }
+    );
+    this.activeRuns.set(scopeKey, { runId, child, cleanup: dirty.cleanup });
+  }
+
+  _lintDslx(filePath, { force = false, unsavedText = null } = {}) {
+    const xcfg = typeof this.getXlsConfig === 'function' ? (this.getXlsConfig() || {}) : {};
+    const cfg = vscode.workspace.getConfiguration('rtlStudio');
+    const xlsTc = xcfg.xlsTc || resolveXlsToolchain(xcfg.xlsPath || cfg.get('xlsPath', ''));
+    const irConverter = xlsTc && xlsTc.irConverter ? xlsTc.irConverter : '';
+    if (!irConverter || (toolPaths.isExplicitPath(irConverter) && !fs.existsSync(irConverter))) {
+      if (this.logger) {
+        this.logger.warn(`DSLX lint skipped for ${path.basename(filePath)}: ir_converter_main not found (configure rtlStudio.xlsPath).`);
+      }
+      return;
+    }
+
+    const absTarget = path.resolve(filePath);
+    const cwd = path.dirname(absTarget);
+    const stdlibPath = xcfg.dslxStdlibPath || cfg.get('dslxStdlibPath', '') || (xlsTc && xlsTc.stdlibDir) || '';
+    const scopeKey = `dslx:${absTarget}`;
+    const fingerprint = computeFilesHash({
+      kind: 'lint-dslx',
+      topModule: scopeKey,
+      files: [absTarget],
+      inlineText: typeof unsavedText === 'string' ? unsavedText : '',
+      extra: {
+        bin: irConverter,
+        stdlibPath,
+        dirtyFile: typeof unsavedText === 'string' ? absTarget : ''
+      }
+    });
+
+    if (!force && this.lastLintHash.get(scopeKey) === fingerprint) {
+      return;
+    }
+
+    this._cancelInFlight(scopeKey);
+    const runId = ++this._runSeq;
+
+    const dirty = this._createDirtyTempFile(filePath, unsavedText);
+    const targetInput = dirty.tempFile || absTarget;
+    const args = [];
+    if (stdlibPath) args.push(`--dslx_stdlib_path=${stdlibPath}`);
+    args.push(`--dslx_path=${cwd}`);
+    args.push(targetInput);
+
+    this.onStart(`Checking ${path.basename(filePath)} with XLS DSLX…`);
+    if (this.logger) this.logger.cmd(irConverter, args, cwd);
+
+    const child = execFile(
+      irConverter,
+      args,
+      {
+        cwd,
+        timeout: 15000,
+        maxBuffer: 8 * 1024 * 1024,
+        env: toolPaths.buildToolEnv({ binDir: toolPaths.binDirOf(irConverter) })
+      },
+      (_err, stdout, stderr) => {
+        try {
+          const cur = this.activeRuns.get(scopeKey);
+          if (!cur || cur.runId !== runId) return;
+          this.activeRuns.delete(scopeKey);
+          this.lastLintHash.set(scopeKey, fingerprint);
+
+          const output = `${stderr || ''}\n${stdout || ''}`;
+          const parsed = parseXlsDiagnostics(output);
+          const perFile = new Map();
+          perFile.set(absTarget, []);
+
+          for (const d of parsed) {
+            let absFile = absTarget;
+            if (d.file) {
+              const cand = path.isAbsolute(d.file) ? d.file : path.resolve(cwd, d.file);
+              absFile = matchesTempFile(cand, dirty) ? absTarget : cand;
+            }
+            const severity = d.severity === 'warning'
+              ? vscode.DiagnosticSeverity.Warning
+              : vscode.DiagnosticSeverity.Error;
+            const range = new vscode.Range(d.startLine, d.startCol, d.endLine, d.endCol);
+            const diag = new vscode.Diagnostic(range, d.message, severity);
+            diag.source = 'RTL Studio (dslx)';
+            if (d.code) diag.code = d.code;
+            if (!perFile.has(absFile)) perFile.set(absFile, []);
+            perFile.get(absFile).push(diag);
+          }
+
+          let totalDiags = 0;
+          for (const [f, diags] of perFile.entries()) {
+            totalDiags += diags.length;
+            this.collection.set(vscode.Uri.file(f), diags);
+          }
+
+          if (this.logger) {
+            const base = path.basename(filePath);
+            if (totalDiags > 0) {
+              this.logger.warn(`DSLX lint found ${totalDiags} diagnostic${totalDiags === 1 ? '' : 's'} in ${base}:`);
+              let logged = 0;
+              for (const [f, diags] of perFile.entries()) {
+                for (const dg of diags) {
+                  if (logged >= 10) break;
+                  const ln = dg.range.start.line + 1;
+                  const col = dg.range.start.character + 1;
+                  const codeTag = dg.code ? `[${dg.code}] ` : '';
+                  this.logger.warn(`  ${path.basename(f)}:${ln}:${col} ${codeTag}${dg.message}`);
+                  logged++;
+                }
+              }
+            } else {
+              this.logger.info(`DSLX lint finished for ${base} (0 diagnostics)`);
+            }
+          }
         } finally {
           dirty.cleanup();
           this.onEnd();

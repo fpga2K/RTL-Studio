@@ -150,14 +150,21 @@ test('HdlLspManager maps languages and forwards open/change/save/close notificat
 
   const mgr = new HdlLspManager();
   const sent = [];
+  const opened = new Set();
   const fakeClient = {
     isReady: () => true,
     syncKind: 2,
-    isDocumentOpen: (u) => sent.some(s => s.op === 'open' && s.uri === u),
-    didOpen: (uri, lang, ver, text) => { sent.push({ op: 'open', uri, lang, ver, text }); return true; },
+    isDocumentOpen: (u) => opened.has(u),
+    ensureOpen: (uri, lang, ver, text) => {
+      if (opened.has(uri)) return false;
+      opened.add(uri);
+      sent.push({ op: 'open', uri, lang, ver, text });
+      return true;
+    },
+    didOpen: (uri, lang, ver, text) => { opened.add(uri); sent.push({ op: 'open', uri, lang, ver, text }); return true; },
     didChange: (uri, ver, text, inc) => { sent.push({ op: 'change', uri, ver, text, inc }); return true; },
     didSave: (uri, text) => { sent.push({ op: 'save', uri, text }); return true; },
-    didClose: (uri) => { sent.push({ op: 'close', uri }); return true; }
+    didClose: (uri) => { opened.delete(uri); sent.push({ op: 'close', uri }); return true; }
   };
   mgr.clients.set('dslx', fakeClient);
 
@@ -172,12 +179,17 @@ test('HdlLspManager maps languages and forwards open/change/save/close notificat
     getText: () => 'pub fn f(x: u8) -> u8 { x }\n'
   };
   assert.equal(mgr.notifyOpen(doc), true);
+  // Duplicate notifyOpen must not emit a second didOpen notification
+  assert.equal(mgr.notifyOpen(doc), true);
   assert.equal(mgr.notifyChange({
     document: { ...doc, version: 2 },
     contentChanges: [{ range: { start: { line: 0, character: 24 }, end: { line: 0, character: 25 } }, text: 'x + u8:1' }]
   }), true);
+  mgr._lastDiagnostics.set('file:///tmp/foo.x', { key: 'dslx', diagnostics: [{ message: 'syntax error' }] });
+  assert.equal(mgr.getLastDiagnostics('file:///tmp/foo.x').length, 1);
   assert.equal(mgr.notifySave(doc), true);
   assert.equal(mgr.notifyClose(doc), true);
+  assert.equal(mgr.getLastDiagnostics('file:///tmp/foo.x').length, 0);
   assert.deepEqual(sent.map(s => s.op), ['open', 'change', 'save', 'close']);
   assert.equal(sent[1].inc.length, 1);
   assert.equal(sent[1].inc[0].text, 'x + u8:1');
@@ -217,7 +229,7 @@ test('HdlLspManager.startServer deduplicates concurrent in-flight starts', async
   }
 });
 
-test('HdlDiagnosticsManager skips .x, .pc, and .pyp files and clears stale diagnostics', () => {
+test('HdlDiagnosticsManager routes .x to _lintDslx (never slang/ghdl), suppresses when LSP active, and skips .pc/.pyp', () => {
   const Module = require('module');
   const origResolve = Module._resolveFilename;
   const deletedUris = [];
@@ -242,33 +254,49 @@ test('HdlDiagnosticsManager skips .x, .pc, and .pyp files and clears stale diagn
   delete require.cache[require.resolve('../src/hdlDiagnostics')];
   try {
     const { HdlDiagnosticsManager } = require('../src/hdlDiagnostics');
-    const mgr = new HdlDiagnosticsManager(() => '');
+    let lspActive = false;
+    const mgr = new HdlDiagnosticsManager(() => '', {
+      shouldSuppressForLsp: () => lspActive
+    });
     let svCalled = 0;
     let vhdlCalled = 0;
+    let dslxCalled = 0;
     mgr._lintSv = () => { svCalled += 1; };
     mgr._lintVhdl = () => { vhdlCalled += 1; };
+    mgr._lintDslx = () => { dslxCalled += 1; };
 
-    assert.equal(mgr._isLintableHdlFile('/tmp/bitonic_sort.x', 'pub fn f() {}'), false);
+    assert.equal(mgr._isLintableHdlFile('/tmp/bitonic_sort.x', 'pub fn f() {}'), true);
     assert.equal(mgr._isLintableHdlFile('/tmp/top.pc', '#pragma MAIN top'), false);
     assert.equal(mgr._isLintableHdlFile('/tmp/top.pyp', '@MAIN\ndef top(): pass'), false);
     assert.equal(mgr._isLintableHdlFile('/tmp/top.sv', 'module top; endmodule'), true);
     assert.equal(mgr._isLintableHdlFile('/tmp/top.vhd', 'entity top is end;'), true);
 
     mgr.lintFile('/tmp/bitonic_sort.x', { force: true });
-    mgr.scheduleLint({
-      uri: fakeVscode.Uri.file('/tmp/bitonic_sort.x'),
-      getText: () => 'pub fn f(x: u8) -> u8 { x }\n'
-    }, 0, { force: true });
-
+    assert.equal(dslxCalled, 1, '.x files should route to _lintDslx when dslx_ls is not serving');
     assert.equal(svCalled, 0, 'slang must never be invoked for .x DSLX files');
     assert.equal(vhdlCalled, 0, 'ghdl must never be invoked for .x DSLX files');
-    assert.ok(deletedUris.includes('/tmp/bitonic_sort.x'), 'stale diagnostics for .x files should be cleared');
+
+    lspActive = true;
+    mgr.lintFile('/tmp/bitonic_sort.x', { force: false });
+    assert.equal(dslxCalled, 1, 'fallback _lintDslx should be suppressed when dslx_ls is active');
+    assert.ok(deletedUris.includes('/tmp/bitonic_sort.x'), 'stale fallback diagnostics for .x files should be cleared when LSP is active');
+
+    mgr.lintFile('/tmp/top.pc', { force: true });
+    assert.equal(svCalled, 0);
+    assert.equal(vhdlCalled, 0);
+    assert.ok(deletedUris.includes('/tmp/top.pc'));
     mgr.dispose();
   } finally {
     Module._resolveFilename = origResolve;
     delete require.cache['vscode'];
     delete require.cache[require.resolve('../src/hdlDiagnostics')];
   }
+});
+
+test('extension.js auto-sets rtlStudio.enableExternalLsp = true in Global settings when opening a .x file', () => {
+  const extSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'extension.js'), 'utf8');
+  assert.match(extSrc, /ensureExternalLspSettingEnabledForDslx/);
+  assert.match(extSrc, /cfg\.update\('enableExternalLsp',\s*true,\s*vscode\.ConfigurationTarget\.Global\)/);
 });
 
 test('Live dslx_ls round-trip (when installed): diagnostics, definition, symbols, rename, inlayHint', async (t) => {
