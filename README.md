@@ -2,7 +2,7 @@
 
 **RTLStudio** brings hardware engineering intelligence and interactive RTL/testbench schematic visualization directly into Visual Studio Code for **SystemVerilog (IEEE 1800-2023)**, **Verilog (IEEE 1364-2005)**, **VHDL (IEEE 1076-2019)**, **PipelineC**, **Pypeline**, **Google XLS (DSLX)**, **Vivado/Vitis HLS**, **TCL**, **Vivado XDC**, and **Xilinx ISE UCF**.
 
-> **Documentation:** See the full **[RTLStudio User Guide](USER_GUIDE.md)** for step-by-step installation, project & library setup, linting, schematic cross-probing, PipelineC/Pypeline compilation & simulation, testbench execution, and waveform viewing.
+> **Documentation:** See the full **[RTLStudio User Guide](USER_GUIDE.md)** for step-by-step installation, project & library setup, linting, schematic cross-probing, PipelineC/Pypeline & Google XLS (DSLX) flows, Vivado/Vitis HLS, TCL/XDC/UCF support, testbench execution, and waveform viewing.
 
 ---
 
@@ -40,10 +40,10 @@
 - **Project-Wide Navigation:** Go to Definition (`F12` / `Cmd+Click`), Go to Declaration, Go to Implementation (`Cmd+F12` for VHDL `entity` ↔ `architecture` and SV instances), Find All References (`Shift+F12`), Document Outline (`Cmd+Shift+O`), and Workspace Symbol Search (`Cmd+T`).
 - **Intelligent Code Assist:** Hover documentation, Semantic Occurrence Highlighting, Rename Refactoring (`F2`), Context-Aware Autocomplete with **auto-instantiation port-map snippets**, HDL templates, Signature Help, Code Lenses (`Open Schematic` + `N references`), structural folding, and smart indentation formatting.
 - **RTL Studio Project & Settings Sidebar:** Dedicated Activity Bar panel (also reachable from the **editor right title bar** and draggable to the right sidebar) uniting **Projects**, **RTL Source Folders & Libraries** (add/remove folders, define libraries, import/export `filelist.f`), **Hierarchy**, **Watchers**, **Tasks**, **Testbenches & Output**, and **Extension Settings & Configuration** (**Verify Setup**, **Open Global Settings Menu**, **Export/Load Settings**, and **Documentation**).
-- **Real-Time Project Linting & Status Bar Progress:** Runs `slang` (SystemVerilog/Verilog) and `ghdl` (VHDL) asynchronously on open, save, and ~450ms after you pause typing — linting unsaved buffer edits live (with symlink-safe diagnostic remapping and relative `-I` include resolution) and clearing errors immediately as you fix them, while reporting live indexing, compilation, and elaboration progress in the bottom status bar.
+- **Real-Time Project Linting & Status Bar Progress:** Runs `slang` (SystemVerilog/Verilog), `ghdl` (VHDL), `dslx_ls`/`ir_converter_main` (Google XLS DSLX), and built-in zero-dependency linters for **TCL**, **Vivado XDC**, **Vivado/Vitis HLS**, and **Xilinx ISE UCF** asynchronously on open, save, and ~450ms after you pause typing — linting unsaved buffer edits live (with symlink-safe diagnostic remapping and relative `-I` include resolution) and clearing errors immediately as you fix them, while reporting live indexing, compilation, and elaboration progress in the bottom status bar.
 
-### External HDL LSP, Verible Formatting/Linting, MCP Server & Verification (v0.10.0)
-- **Optional External HDL LSP (`slang-server` & `vhdl_ls`):** Zero-dependency LSP 3.17 stdio client that auto-starts when `slang-server` or `vhdl_ls` is installed (and `rtlStudio.enableExternalLsp` is enabled), generating `.slang/server.json` / `vhdl_ls.toml` only when missing so user configs are never overwritten.
+### External HDL LSP, Verible Formatting/Linting, MCP Server & Verification
+- **Optional External HDL LSP (`slang-server`, `vhdl_ls` & `dslx_ls`):** Zero-dependency LSP 3.17 stdio client that auto-starts when `slang-server`, `vhdl_ls`, or `dslx_ls` is installed (opening any `.x` file automatically enables `rtlStudio.enableExternalLsp`), generating `.slang/server.json` / `vhdl_ls.toml` only when missing so user configs are never overwritten.
 - **Verible Formatting & Style Linting:** Built-in SystemVerilog/Verilog formatter (`verible-verilog-format`) and style linter (`verible-verilog-lint`) via `rtlStudio.formatDocument` and `rtlStudio.veribleLint`.
 - **Built-In Read-Only MCP Server & Waveform Metadata:** Localhost-only (`127.0.0.1`) Streamable HTTP MCP server with 11 read-only HDL tools (projects, hierarchy, definitions, references, symbols, linting, diagnostics, schematics, FSMs, waveforms, and zero-Python `.vcd`/`.fst` metadata queries), Host/Origin checks, and optional Bearer token auth (`rtlStudio.toggleMcpServer`, `rtlStudio.copyMcpConfig`). Disabled by default.
 - **VUnit, cocotb & WCP Waveform Integration:** Run VUnit (`run.py`) and cocotb (`Makefile`) test suites with JUnit/xUnit XML parsing (`rtlStudio.runVunitSuite`, `rtlStudio.runCocotbSuite`), and send signals directly to Surfer/VaporView via the Waveform Control Protocol (`rtlStudio.sendSignalToWaveform`).
@@ -150,16 +150,17 @@ Configure RTLStudio via **Settings (`Cmd+,`) → Extensions → RTLStudio**:
 | `rtlStudio.slangSimArgs` | `""` | Extra CLI arguments passed to Slang during simulation / testbench analysis (Global Setting). |
 | `rtlStudio.yosysCompileArgs` | `""` | Extra CLI arguments passed to Yosys during compilation / synthesis elaboration (e.g. `-q -v 2`) (Global Setting). |
 | `rtlStudio.yosysSimArgs` | `""` | Extra CLI arguments passed to Yosys during simulation (`sim` pass, e.g. `-n 100 -clock clk`) (Global Setting). |
-| `rtlStudio.enableExternalLsp` | `true` | Auto-start external HDL LSP servers (`slang-server`, `vhdl_ls`) when installed (Global Setting). |
+| `rtlStudio.enableExternalLsp` | `true` | Auto-start external HDL LSP servers (`slang-server`, `vhdl_ls`, `dslx_ls`) when installed; auto-enabled on opening `.x` files (Global Setting). |
 | `rtlStudio.slangServerPath` | `""` | Path to `slang-server` binary; leave empty to auto-detect on `PATH` (Global Setting). |
 | `rtlStudio.vhdlLsPath` | `""` | Path to `vhdl_ls` binary; leave empty to auto-detect on `PATH` (Global Setting). |
-| `rtlStudio.veribleFormatPath` | `""` | Path to `verible-verilog-format` binary; leave empty to auto-detect in `~/verible/bin` or on `PATH` (Global Setting). |
-| `rtlStudio.veribleLintPath` | `""` | Path to `verible-verilog-lint` binary; leave empty to auto-detect in `~/verible/bin` or on `PATH` (Global Setting). |
+| `rtlStudio.veribleFormatPath` | `""` | Path to `verible-verilog-format` binary; leave empty to auto-detect in `~/rtlstudio/verible/bin` or on `PATH` (Global Setting). |
+| `rtlStudio.veribleLintPath` | `""` | Path to `verible-verilog-lint` binary; leave empty to auto-detect in `~/rtlstudio/verible/bin` or on `PATH` (Global Setting). |
 | `rtlStudio.mcp.enabled` | `false` | Auto-start the localhost-only (`127.0.0.1`) MCP server on activation (Global Setting). |
 | `rtlStudio.mcp.port` | `0` | TCP port for the built-in MCP server (`0` picks an ephemeral port) (Global Setting). |
 | `rtlStudio.mcp.requireAuth` | `true` | Require Bearer token auth for HTTP requests to the built-in MCP server (Global Setting). |
 | `rtlStudio.pythonPath` | `""` | Python interpreter for VUnit/cocotb suites; leave empty to auto-detect `.venv`/`venv` or `python3` (Global Setting). |
 | `rtlStudio.wcpPort` | `0` | TCP port for Surfer/VaporView Waveform Control Protocol (WCP) server on `127.0.0.1` (Global Setting). |
+| `rtlStudio.pipelinecPath` / `pipelinecMode` / `pipelinecSimBackend` / `pipelinecAutoOpenWaveform` | `""` / `"comb"` / `"auto"` / `true` | PipelineC/Pypeline install path, compile mode (`comb`/`autopipeline`), simulator backend, and VaporView auto-open (Global Setting). |
 | `rtlStudio.xlsPath` | `""` | Path to Google XLS release/bin directory (`ir_converter_main`, `opt_main`, `codegen_main`, `interpreter_main`, `dslx_fmt`, `dslx_ls`); leave empty for auto-detection (Global Setting). |
 | `rtlStudio.xlsGenerator` | `"pipeline"` | XLS `codegen_main` generator mode: `pipeline` or `combinational` (Global Setting). |
 | `rtlStudio.xlsDelayModel` | `"unit"` | XLS `codegen_main` delay model: `unit`, `asap7`, or `sky130` (Global Setting). |
@@ -223,11 +224,26 @@ RTLStudio includes full IDE and end-to-end hardware flow support for **[Google X
 - **Single-Click Full XLS Flow:** Run **DSLX: Run Full XLS Flow** to synthesize (`ir_converter_main` → `opt_main` → `codegen_main`), open the synthesized SystemVerilog/Verilog in RTLStudio's interactive block diagram, simulate with Verilator (using your own `*_tb.sv` or an auto-generated `.fst` stimulus harness), and auto-open the waveform in **VaporView**.
 - **Interpreter Tests, One-Click Install & Full Settings:** Run `#[test]`/`#[test_proc]` units directly with `interpreter_main` (`--compare=jit|interpreter|none`), install Google XLS via **Install Google XLS (DSLX)** in **Tools & Configuration**, and tune every compiler, synthesis, and simulation option under **Global Settings** (`rtlStudio.xls*`).
 
+## Vivado/Vitis HLS Support
+
+RTLStudio provides built-in IDE intelligence and live pragma linting for **Vivado/Vitis HLS** C/C++ hardware designs:
+
+- **Dedicated & Content-Aware Detection:** Full syntax highlighting for `.hls`, `.hlscpp`, `.hlsh`, `.hls.cpp`, `.hls.hpp`, `.hls.c`, and `.hls.h` files, plus automatic TextMate injection into `source.c`/`source.cpp` for standard `.cpp`/`.hpp`/`.c`/`.h` files containing `#pragma HLS` or HLS headers (`hls_stream.h`, `ap_int.h`, `ap_fixed.h`, `ap_axi_sdata.h`, `hls_math.h`) without affecting ordinary C/C++ files.
+- **Navigation, Hover Docs & Snippets:** Indexes functions, ports, `hls::stream` variables, `#define` macros, structs, typedefs, and call sites for Document Outline, Workspace Symbols, Go to Definition, Find References, Occurrence Highlighting, and Rename Refactoring, with Hover documentation and Autocomplete snippets for 20+ `#pragma HLS` directives (`PIPELINE`, `UNROLL`, `INTERFACE`, `DATAFLOW`, `ARRAY_PARTITION`, `BIND_STORAGE`, `STREAM`, etc.) plus brace folding and formatting.
+- **Built-In Live Pragma & Syntax Linter:** Zero-dependency live diagnostics catching unknown or deprecated pragmas (`RESOURCE`, `DATA_PACK`), invalid `PIPELINE II=` values, missing `INTERFACE port=` or `ARRAY_PARTITION variable=` options, and unbalanced braces/parentheses as you type.
+
+## Constraints & Scripting Support (TCL, Vivado XDC & Xilinx ISE UCF)
+
+RTLStudio includes built-in language intelligence and live linting for FPGA constraint and build script files:
+
+- **TCL & Vivado XDC (`.tcl`, `.sdc`, `.do`, `.tk`, `.xdc`):** Full syntax highlighting for Tcl commands, timing constraints (`create_clock`, `set_input_delay`, `set_output_delay`, `set_false_path`, `set_clock_groups`), physical constraints (`set_property`, `get_ports`, `create_pblock`), XDC properties (`PACKAGE_PIN`, `IOSTANDARD`, `ASYNC_REG`, `MARK_DEBUG`), and I/O standards; indexes `proc`, `namespace`, `set`, clocks, and pblocks; provides Hover docs and Autocomplete snippets for 35+ commands and 20+ XDC properties; and live-lints unbalanced `{}`/`[]`, unclosed strings, missing `-period`/`-clock`, and incomplete `set_property` calls.
+- **Xilinx ISE UCF (`.ucf`):** Full syntax highlighting and `#`/`/* */` comment configuration for `NET`, `INST`, `PIN`, `TIMESPEC` (`TS_*`), `TIMEGRP`, `AREA_GROUP`, `OFFSET`, `LOC`, `IOSTANDARD`, `PERIOD`, and `TIG`; indexes `TIMESPEC`, `TIMEGRP`, `AREA_GROUP`, and `NET` symbols; provides Hover docs and Autocomplete snippets for 15+ UCF directives/attributes; and live-lints missing trailing semicolons, unclosed quotes/comments, and malformed `TIMESPEC`/`OFFSET` rules.
+
 ---
 
 ## Quick Start
 
-1. Open any SystemVerilog (`.sv`), Verilog (`.v`), VHDL (`.vhd`), PipelineC (`.pc`/`.c`), Pypeline (`.pyp`/`.py`), or Google XLS DSLX (`.x`) project in VS Code.
+1. Open any SystemVerilog (`.sv`), Verilog (`.v`), VHDL (`.vhd`), PipelineC (`.pc`/`.c`), Pypeline (`.pyp`/`.py`), Google XLS DSLX (`.x`), Vivado/Vitis HLS (`.hls`/`.cpp`), TCL/XDC (`.tcl`/`.xdc`), or UCF (`.ucf`) project in VS Code.
 2. Watch the bottom status bar (**RTLStudio**) — indexing completes asynchronously in the background so menus and navigation are available immediately.
 3. Click the **circuit-board icon** in the editor title bar (or click **Open Schematic** above any module or `#pragma MAIN`/`@MAIN` unit) to launch the interactive block diagram, and click **Stats** in the toolbar to inspect Yosys/GHDL cell and gate counts.
 4. Right-click any signal, block, or instantiation in your HDL editor and choose **RTLStudio: View in Block Diagram** to cross-probe directly into the diagram.
