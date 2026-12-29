@@ -1,0 +1,153 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Tcl",
+  "scopeName": "source.tcl",
+  "fileTypes": ["tcl", "tk", "do", "sdc"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#proc-declaration" },
+    { "include": "#namespace-declaration" },
+    { "include": "#strings" },
+    { "include": "#variables" },
+    { "include": "#options" },
+    { "include": "#eda-commands" },
+    { "include": "#control-keywords" },
+    { "include": "#builtin-commands" },
+    { "include": "#numbers" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.tcl",
+          "match": "(?:^|(?<=;))\\s*#.*$"
+        }
+      ]
+    },
+    "proc-declaration": {
+      "match": "^\\s*(proc)\\s+([A-Za-z_:][A-Za-z0-9_:]*)\\b",
+      "captures": {
+        "1": { "name": "storage.type.function.tcl" },
+        "2": { "name": "entity.name.function.tcl" }
+      }
+    },
+    "namespace-declaration": {
+      "match": "\\b(namespace)\\s+(eval|export|import|current|delete|exists|children|parent|qualifiers|tail|which|inscope|ensemble)\\b(?:\\s+([A-Za-z_:][A-Za-z0-9_:]*))?",
+      "captures": {
+        "1": { "name": "keyword.control.namespace.tcl" },
+        "2": { "name": "support.function.tcl" },
+        "3": { "name": "entity.name.namespace.tcl" }
+      }
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.tcl",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.tcl",
+              "match": "\\\\."
+            },
+            { "include": "#variables" }
+          ]
+        }
+      ]
+    },
+    "variables": {
+      "patterns": [
+        {
+          "name": "variable.other.bracketed.tcl",
+          "match": "\\$\\{[^}]+\\}"
+        },
+        {
+          "name": "variable.other.array.tcl",
+          "match": "\\$[A-Za-z_:][A-Za-z0-9_:]*\\([^)]+\\)"
+        },
+        {
+          "name": "variable.other.tcl",
+          "match": "\\$[A-Za-z_:][A-Za-z0-9_:]*"
+        }
+      ]
+    },
+    "options": {
+      "patterns": [
+        {
+          "name": "entity.other.attribute-name.option.tcl",
+          "match": "(?<=\\s)-[A-Za-z_][A-Za-z0-9_-]*"
+        }
+      ]
+    },
+    "control-keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.tcl",
+          "match": "\\b(if|then|elseif|else|for|foreach|while|switch|break|continue|return|catch|try|finally|throw|error|exit|proc|uplevel|upvar|source|package)\\b"
+        }
+      ]
+    },
+    "builtin-commands": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.tcl",
+          "match": "\\b(set|unset|variable|global|incr|append|lappend|list|lindex|llength|lrange|lreplace|lsearch|lset|lsort|linsert|lassign|lmap|lrepeat|lreverse|concat|join|split|dict|array|string|regexp|regsub|format|scan|expr|subst|eval|apply|puts|gets|read|open|close|eof|flush|fconfigure|file|glob|cd|pwd|exec|pid|clock|after|vwait|info|trace|rename|unknown|interp|encoding|binary|chan|zlib|oo::class|oo::define|oo::object)\\b"
+        }
+      ]
+    },
+    "eda-commands": {
+      "patterns": [
+        {
+          "name": "support.function.eda.tcl",
+          "match": "\\b(create_project|open_project|close_project|save_project_as|set_part|add_files|import_files|read_verilog|read_vhdl|read_xdc|read_edif|read_checkpoint|read_ip|synth_design|opt_design|power_opt_design|place_design|phys_opt_design|route_design|write_checkpoint|write_bitstream|write_verilog|write_vhdl|write_xdc|write_edif|write_cfgmem|report_timing|report_timing_summary|report_utilization|report_power|report_drc|report_clocks|report_clock_interaction|report_clock_networks|report_methodology|report_cdc|report_high_fanout_nets|launch_runs|wait_on_run|reset_run|open_run|open_hw_manager|connect_hw_server|open_hw_target|program_hw_devices|create_bd_design|create_bd_cell|connect_bd_net|connect_bd_intf_net|validate_bd_design|save_bd_design|generate_target|make_wrapper|update_compile_order|vlib|vmap|vlog|vcom|vsim|vopt|add|wave|run|quit|restart|force|noforce|examine|radix|yosys|create_clock|create_generated_clock|set_clock_groups|set_clock_latency|set_clock_uncertainty|set_input_delay|set_output_delay|set_false_path|set_multicycle_path|set_max_delay|set_min_delay|set_property|reset_property|get_ports|get_pins|get_nets|get_cells|get_clocks|all_inputs|all_outputs|all_registers|all_clocks|current_design|current_instance)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.tcl",
+          "match": "\\b0[xX][0-9a-fA-F_]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.tcl",
+          "match": "\\b0[bB][01_]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.tcl",
+          "match": "\\b-?[0-9]+\\.[0-9]+(?:[eE][+-]?[0-9]+)?(?:ps|ns|us|ms|MHz|kHz|GHz)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.tcl",
+          "match": "\\b-?[0-9]+(?:ps|ns|us|ms|MHz|kHz|GHz)?\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.tcl",
+          "match": "==|!=|<=|>=|&&|\\|\\||<<|>>|\\*\\*|\\beq\\b|\\bne\\b|\\bin\\b|\\bni\\b|[+\\-*/%<>&|^~!?:]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.braces.tcl",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.section.brackets.tcl",
+          "match": "[\\[\\]]"
+        },
+        {
+          "name": "punctuation.terminator.statement.tcl",
+          "match": ";"
+        }
+      ]
+    }
+  }
+}

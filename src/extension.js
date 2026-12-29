@@ -3356,7 +3356,7 @@ function activate(context) {
 
   // --- v0.10.0 Track 2: Built-In Read-Only MCP Server (127.0.0.1) ---
   const buildMcpRouter = () => new McpRouter({
-    serverVersion: '0.12.6',
+    serverVersion: '0.12.8',
     workspaceRoots: [primaryRoot, ...projectManager.getResolvedSourceFolders().map(sf => sf.absPath)].filter(Boolean),
     handlers: {
       rtl_list_projects: async () => ({

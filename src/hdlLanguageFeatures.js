@@ -2,9 +2,11 @@
 
 const path = require('path');
 const vscode = require('vscode');
-const { isVhdlFile, isDslxFile, SV_EXTS, VHDL_EXTS } = require('./hdlIndex');
+const { isVhdlFile, isDslxFile, isTclFile, isXdcFile, isUcfFile, isVivadoHlsFile, SV_EXTS, VHDL_EXTS } = require('./hdlIndex');
 const { detectPypelinecKind } = require('./pipelinecSupport');
 const { resolveXlsToolchain, formatDslxWithBinary } = require('./xlsSupport');
+const { TCL_XDC_DOCS, XDC_COMMON_PROPERTIES } = require('./tclXdcSupport');
+const { UCF_DOCS, UCF_IOSTANDARDS, HLS_PRAGMA_DOCS } = require('./hlsUcfSupport');
 const {
   extractNumberLiteralAtPosition,
   resolveStaticSymbolValue,
@@ -18,9 +20,14 @@ const HDL_SELECTOR = [
   { language: 'pipelinec', scheme: 'file' },
   { language: 'pypeline', scheme: 'file' },
   { language: 'dslx', scheme: 'file' },
+  { language: 'tcl', scheme: 'file' },
+  { language: 'xdc', scheme: 'file' },
+  { language: 'ucf', scheme: 'file' },
+  { language: 'vivado-hls', scheme: 'file' },
   { language: 'c', scheme: 'file' },
+  { language: 'cpp', scheme: 'file' },
   { language: 'python', scheme: 'file' },
-  { scheme: 'file', pattern: '**/*.{sv,svh,sva,svp,v,vh,vl,vhd,vhdl,vho,vht,pc,pch,pipelinec,pyp,pypeline,x}' }
+  { scheme: 'file', pattern: '**/*.{sv,svh,sva,svp,v,vh,vl,vhd,vhdl,vho,vht,pc,pch,pipelinec,pyp,pypeline,x,tcl,tk,do,sdc,xdc,ucf,hls,hlscpp,hlsh}' }
 ];
 
 function getDocKind(doc) {
@@ -28,13 +35,20 @@ function getDocKind(doc) {
   const lang = doc.languageId;
   const fsPath = doc.uri.fsPath;
   const ext = path.extname(fsPath).toLowerCase();
+  if (lang === 'ucf' || isUcfFile(fsPath)) return 'ucf';
+  if (lang === 'xdc' || isXdcFile(fsPath)) return 'xdc';
+  if (lang === 'tcl' || isTclFile(fsPath)) return 'tcl';
   if (lang === 'dslx' || isDslxFile(fsPath)) return 'dslx';
   if (lang === 'vhdl' || VHDL_EXTS.has(ext)) return 'vhdl';
   if (lang === 'systemverilog' || lang === 'verilog' || SV_EXTS.has(ext)) return 'sv';
   if (lang === 'pipelinec') return 'pipelinec';
   if (lang === 'pypeline') return 'pypeline';
+  if (lang === 'vivado-hls') return 'vivado-hls';
   const text = typeof doc.getText === 'function' ? doc.getText() : '';
-  return detectPypelinecKind(fsPath, text);
+  const pKind = detectPypelinecKind(fsPath, text);
+  if (pKind) return pKind;
+  if (isVivadoHlsFile(fsPath, text)) return 'vivado-hls';
+  return null;
 }
 
 function toSymbolKind(kind) {
@@ -190,6 +204,159 @@ function buildInstantiationSnippet(sym) {
 }
 
 function getLanguageTemplates(docKind) {
+  if (docKind === 'ucf') {
+    return [
+      {
+        label: 'ucf_net_pin',
+        detail: 'UCF NET pin location and IOSTANDARD constraint',
+        body: 'NET "${1:clk_i}" LOC = "${2:E3}" | IOSTANDARD = ${3:LVCMOS33};'
+      },
+      {
+        label: 'ucf_period',
+        detail: 'UCF TNM_NET + TIMESPEC PERIOD clock constraint',
+        body: 'NET "${1:clk_i}" TNM_NET = "${2:sys_clk}";\nTIMESPEC "TS_${2:sys_clk}" = PERIOD "${2:sys_clk}" ${3:10} ns HIGH 50%;'
+      },
+      {
+        label: 'ucf_tig',
+        detail: 'UCF TIMESPEC false path (TIG)',
+        body: 'TIMESPEC "TS_${1:async_ign}" = FROM "${2:clk_a_grp}" TO "${3:clk_b_grp}" TIG;'
+      },
+      {
+        label: 'ucf_offset_in',
+        detail: 'UCF OFFSET IN BEFORE input timing constraint',
+        body: 'OFFSET = IN ${1:2.5} ns VALID ${2:5.0} ns BEFORE "${3:clk_i}" RISING;'
+      },
+      {
+        label: 'ucf_offset_out',
+        detail: 'UCF OFFSET OUT AFTER output timing constraint',
+        body: 'OFFSET = OUT ${1:3.0} ns AFTER "${2:clk_i}" RISING;'
+      },
+      {
+        label: 'ucf_area_group',
+        detail: 'UCF AREA_GROUP floorplan range',
+        body: 'INST "${1:u_core/*}" AREA_GROUP = "${2:pblock_core}";\nAREA_GROUP "${2:pblock_core}" RANGE = SLICE_X${3:0}Y${4:0}:SLICE_X${5:31}Y${6:31};'
+      }
+    ];
+  }
+
+  if (docKind === 'vivado-hls') {
+    return [
+      {
+        label: 'hls_pipeline',
+        detail: 'Vivado/Vitis HLS #pragma HLS PIPELINE II=1',
+        body: '#pragma HLS PIPELINE II=${1:1}'
+      },
+      {
+        label: 'hls_unroll',
+        detail: 'Vivado/Vitis HLS #pragma HLS UNROLL',
+        body: '#pragma HLS UNROLL factor=${1:4}'
+      },
+      {
+        label: 'hls_dataflow',
+        detail: 'Vivado/Vitis HLS #pragma HLS DATAFLOW',
+        body: '#pragma HLS DATAFLOW'
+      },
+      {
+        label: 'hls_interface_maxi',
+        detail: 'Vivado/Vitis HLS AXI4 Master interface pragma',
+        body: '#pragma HLS INTERFACE mode=m_axi port=${1:buf} bundle=${2:gmem0} offset=slave depth=${3:1024}'
+      },
+      {
+        label: 'hls_interface_axis',
+        detail: 'Vivado/Vitis HLS AXI4-Stream interface pragma',
+        body: '#pragma HLS INTERFACE mode=axis port=${1:s_axis_in}'
+      },
+      {
+        label: 'hls_interface_axilite',
+        detail: 'Vivado/Vitis HLS AXI4-Lite control interface pragma',
+        body: '#pragma HLS INTERFACE mode=s_axilite port=${1:return} bundle=control'
+      },
+      {
+        label: 'hls_array_partition',
+        detail: 'Vivado/Vitis HLS #pragma HLS ARRAY_PARTITION',
+        body: '#pragma HLS ARRAY_PARTITION variable=${1:arr} type=${2|complete,cyclic,block|} factor=${3:4} dim=${4:1}'
+      },
+      {
+        label: 'hls_bind_storage',
+        detail: 'Vivado/Vitis HLS #pragma HLS BIND_STORAGE',
+        body: '#pragma HLS BIND_STORAGE variable=${1:arr} type=${2|ram_2p,ram_1p,ram_s2p,rom_1p,fifo|} impl=${3|bram,uram,lutram,srl|}'
+      },
+      {
+        label: 'hls_stream',
+        detail: 'Vivado/Vitis HLS hls::stream declaration + depth pragma',
+        body: 'hls::stream<${1:ap_uint<64>}> ${2:fifo_ch}("${2:fifo_ch}");\n#pragma HLS STREAM variable=${2:fifo_ch} depth=${3:64}'
+      },
+      {
+        label: 'hls_kernel',
+        detail: 'Vivado/Vitis HLS top-level AXI-Stream kernel template',
+        body: '#include <ap_int.h>\n#include <hls_stream.h>\n#include <ap_axi_sdata.h>\n\nvoid ${1:hls_top}(\n    hls::stream<ap_axiu<${2:64}, 0, 0, 0>>& in_s,\n    hls::stream<ap_axiu<${2:64}, 0, 0, 0>>& out_s\n) {\n#pragma HLS INTERFACE mode=axis port=in_s\n#pragma HLS INTERFACE mode=axis port=out_s\n#pragma HLS INTERFACE mode=ap_ctrl_none port=return\n#pragma HLS PIPELINE II=1\n    if (!in_s.empty()) {\n        auto pkt = in_s.read();\n        $0\n        out_s.write(pkt);\n    }\n}'
+      }
+    ];
+  }
+
+  if (docKind === 'xdc' || docKind === 'tcl') {
+    const xdcTemplates = [
+      {
+        label: 'create_clock',
+        detail: 'XDC/SDC primary clock constraint',
+        body: 'create_clock -period ${1:10.000} -name ${2:sys_clk} [get_ports ${3:clk_i}]'
+      },
+      {
+        label: 'create_generated_clock',
+        detail: 'XDC/SDC generated clock constraint',
+        body: 'create_generated_clock -name ${1:clk_div2} -source [get_ports ${2:clk_i}] -divide_by ${3:2} [get_pins ${4:u_div/Q}]'
+      },
+      {
+        label: 'set_property_pin',
+        detail: 'XDC package pin and IOSTANDARD assignment',
+        body: 'set_property -dict { PACKAGE_PIN ${1:E3} IOSTANDARD ${2:LVCMOS33} } [get_ports ${3:clk_i}]'
+      },
+      {
+        label: 'set_input_delay',
+        detail: 'XDC/SDC input arrival delay constraint',
+        body: 'set_input_delay -clock ${1:sys_clk} -max ${2:2.0} [get_ports {${3:data_in[*]}}]'
+      },
+      {
+        label: 'set_output_delay',
+        detail: 'XDC/SDC output setup delay constraint',
+        body: 'set_output_delay -clock ${1:sys_clk} -max ${2:2.0} [get_ports {${3:data_out[*]}}]'
+      },
+      {
+        label: 'set_clock_groups',
+        detail: 'XDC/SDC asynchronous clock groups',
+        body: 'set_clock_groups -asynchronous -group [get_clocks ${1:clk_a}] -group [get_clocks ${2:clk_b}]'
+      },
+      {
+        label: 'set_false_path',
+        detail: 'XDC/SDC false timing path exception',
+        body: 'set_false_path -from [get_ports ${1:rst_n}]'
+      },
+      {
+        label: 'set_max_delay_cdc',
+        detail: 'XDC/SDC datapath-only max delay for CDC',
+        body: 'set_max_delay -datapath_only -from [get_cells ${1:u_src/*}] -to [get_cells ${2:u_dst/*}] ${3:4.0}'
+      }
+    ];
+    const tclTemplates = [
+      {
+        label: 'tcl_proc',
+        detail: 'Tcl procedure definition',
+        body: 'proc ${1:my_proc} {${2:arg1}} {\n    $0\n}'
+      },
+      {
+        label: 'tcl_foreach',
+        detail: 'Tcl foreach loop',
+        body: 'foreach ${1:item} ${2:\$items} {\n    $0\n}'
+      },
+      {
+        label: 'vivado_nonproj',
+        detail: 'Vivado non-project build flow Tcl template',
+        body: 'read_verilog -sv [glob ${1:rtl/*.sv}]\nread_xdc ${2:constraints/top.xdc}\nsynth_design -top ${3:top} -part ${4:xc7a100tcsg324-1}\nopt_design\nplace_design\nroute_design\nreport_timing_summary -file ${5:timing.rpt}\nwrite_bitstream -force ${6:top.bit}'
+      }
+    ];
+    return docKind === 'xdc' ? [...xdcTemplates, ...tclTemplates] : [...tclTemplates, ...xdcTemplates];
+  }
+
   if (docKind === 'dslx') {
     return [
       {
@@ -364,9 +531,10 @@ const DSLX_BUILTIN_TYPES = [
  */
 function formatHdlDocument(doc, options) {
   const docKind = getDocKind(doc);
-  if (!docKind || docKind === 'pypeline') return [];
+  if (!docKind || docKind === 'pypeline' || docKind === 'ucf') return [];
   const isVhdl = docKind === 'vhdl';
-  const isBraceLang = docKind === 'pipelinec' || docKind === 'dslx';
+  const isTclLang = docKind === 'tcl' || docKind === 'xdc';
+  const isBraceLang = docKind === 'pipelinec' || docKind === 'vivado-hls' || docKind === 'dslx' || isTclLang;
   const tab = options.insertSpaces ? ' '.repeat(options.tabSize) : '\t';
   const lines = doc.getText().split(/\r?\n/);
 
@@ -376,8 +544,11 @@ function formatHdlDocument(doc, options) {
     for (const raw of lines) {
       const trimmed = raw.trim();
       if (!trimmed) { formatted.push(''); continue; }
-      if (trimmed.startsWith('#')) { formatted.push(trimmed); continue; }
-      const codeOnly = trimmed.replace(/\/\/.*$/, '');
+      if (trimmed.startsWith('#')) {
+        formatted.push(isTclLang ? (tab.repeat(indent) + trimmed) : trimmed);
+        continue;
+      }
+      const codeOnly = isTclLang ? trimmed.replace(/;\s*#.*$/, '') : trimmed.replace(/\/\/.*$/, '');
       if (/^\}/.test(codeOnly)) indent = Math.max(0, indent - 1);
       formatted.push(tab.repeat(indent) + trimmed);
       const opens = (codeOnly.match(/\{/g) || []).length;
@@ -687,14 +858,54 @@ function registerHdlLanguageFeatures(context, index, options = {}) {
         } catch (_) {}
       }
 
+      if ((docKind === 'tcl' || docKind === 'xdc') && info && TCL_XDC_DOCS[info.word]) {
+        const b = TCL_XDC_DOCS[info.word];
+        const md = new vscode.MarkdownString();
+        md.appendCodeblock(b.signature, docKind);
+        md.appendMarkdown(b.summary);
+        if (b.example) {
+          md.appendMarkdown('\n\n**Example:**\n');
+          md.appendCodeblock(b.example, docKind);
+        }
+        return new vscode.Hover(md, info.wordRange);
+      }
+
+      if (docKind === 'ucf' && info) {
+        const ucfEntry = UCF_DOCS[info.word.toUpperCase()];
+        if (ucfEntry) {
+          const md = new vscode.MarkdownString();
+          md.appendCodeblock(ucfEntry.signature, 'ucf');
+          md.appendMarkdown(ucfEntry.summary);
+          if (ucfEntry.example) {
+            md.appendMarkdown('\n\n**Example:**\n');
+            md.appendCodeblock(ucfEntry.example, 'ucf');
+          }
+          return new vscode.Hover(md, info.wordRange);
+        }
+      }
+
+      if (docKind === 'vivado-hls' && info) {
+        const hlsEntry = HLS_PRAGMA_DOCS[info.word] || HLS_PRAGMA_DOCS[info.word.toUpperCase()];
+        if (hlsEntry) {
+          const md = new vscode.MarkdownString();
+          md.appendCodeblock(hlsEntry.signature, 'cpp');
+          md.appendMarkdown(hlsEntry.summary);
+          if (hlsEntry.example) {
+            md.appendMarkdown('\n\n**Example:**\n');
+            md.appendCodeblock(hlsEntry.example, 'cpp');
+          }
+          return new vscode.Hover(md, info.wordRange);
+        }
+      }
+
       if (!info || !defs.length) return null;
 
       const d = defs[0];
-      const langId = d.isDslx ? 'dslx' : d.isPipelinec ? 'c' : d.isPypeline ? 'python' : d.isVhdl ? 'vhdl' : 'systemverilog';
+      const langId = d.isUcf ? 'ucf' : d.isVivadoHls ? 'cpp' : d.isXdc ? 'xdc' : d.isTcl ? 'tcl' : d.isDslx ? 'dslx' : d.isPipelinec ? 'c' : d.isPypeline ? 'python' : d.isVhdl ? 'vhdl' : 'systemverilog';
       const md = new vscode.MarkdownString();
       md.appendCodeblock(d.detail || `${d.kind} ${d.name}`, langId);
       const rel = vscode.workspace.asRelativePath(d.file);
-      const meta = [`**${d.isDslx ? 'DSLX ' : d.isPipelinec ? 'PipelineC ' : d.isPypeline ? 'Pypeline ' : ''}${d.kind}**`];
+      const meta = [`**${d.isUcf ? 'UCF ' : d.isVivadoHls ? 'Vivado HLS ' : d.isXdc ? 'XDC ' : d.isTcl ? 'Tcl ' : d.isDslx ? 'DSLX ' : d.isPipelinec ? 'PipelineC ' : d.isPypeline ? 'Pypeline ' : ''}${d.kind}**`];
       if (d.clockMhz) meta.push(`\`${d.clockMhz} MHz\``);
       if (d.container) meta.push(`in \`${d.container}\``);
       meta.push(`\`${rel}:${d.line + 1}\``);
@@ -891,11 +1102,42 @@ function registerHdlLanguageFeatures(context, index, options = {}) {
           ci.detail = 'Google XLS DSLX built-in type';
           items.push(ci);
         }
+      } else if (docKind === 'tcl' || docKind === 'xdc') {
+        for (const [cmd, docEntry] of Object.entries(TCL_XDC_DOCS)) {
+          const ci = new vscode.CompletionItem(cmd, vscode.CompletionItemKind.Function);
+          ci.detail = docEntry.signature;
+          ci.documentation = new vscode.MarkdownString(docEntry.summary);
+          items.push(ci);
+        }
+        for (const prop of XDC_COMMON_PROPERTIES) {
+          const ci = new vscode.CompletionItem(prop, vscode.CompletionItemKind.Property);
+          ci.detail = 'Vivado XDC property';
+          items.push(ci);
+        }
+      } else if (docKind === 'ucf') {
+        for (const [kw, docEntry] of Object.entries(UCF_DOCS)) {
+          const ci = new vscode.CompletionItem(kw, vscode.CompletionItemKind.Keyword);
+          ci.detail = docEntry.signature;
+          ci.documentation = new vscode.MarkdownString(docEntry.summary);
+          items.push(ci);
+        }
+        for (const std of UCF_IOSTANDARDS) {
+          const ci = new vscode.CompletionItem(std, vscode.CompletionItemKind.Constant);
+          ci.detail = 'Xilinx UCF IOSTANDARD';
+          items.push(ci);
+        }
+      } else if (docKind === 'vivado-hls') {
+        for (const [key, docEntry] of Object.entries(HLS_PRAGMA_DOCS)) {
+          const ci = new vscode.CompletionItem(key, /^[A-Z]/.test(key) ? vscode.CompletionItemKind.Keyword : vscode.CompletionItemKind.TypeParameter);
+          ci.detail = docEntry.signature;
+          ci.documentation = new vscode.MarkdownString(docEntry.summary);
+          items.push(ci);
+        }
       }
 
       // Add indexed project symbols + auto-instantiation snippets for modules/entities
       for (const s of index.getAllSymbols()) {
-        const symKind = s.isDslx ? 'dslx' : s.isPipelinec ? 'pipelinec' : s.isPypeline ? 'pypeline' : s.isVhdl ? 'vhdl' : 'sv';
+        const symKind = s.isUcf ? 'ucf' : s.isVivadoHls ? 'vivado-hls' : s.isXdc ? 'xdc' : s.isTcl ? 'tcl' : s.isDslx ? 'dslx' : s.isPipelinec ? 'pipelinec' : s.isPypeline ? 'pypeline' : s.isVhdl ? 'vhdl' : 'sv';
         if (symKind !== docKind) continue;
         const key = `${s.kind}:${s.name}`;
         if (seen.has(key)) continue;
@@ -1037,9 +1279,10 @@ function registerHdlLanguageFeatures(context, index, options = {}) {
   subs.push(vscode.languages.registerFoldingRangeProvider(HDL_SELECTOR, {
     provideFoldingRanges(doc) {
       const docKind = getDocKind(doc);
-      if (!docKind || docKind === 'pypeline') return [];
+      if (!docKind || docKind === 'pypeline' || docKind === 'ucf') return [];
       const isVhdl = docKind === 'vhdl';
-      const isBraceLang = docKind === 'pipelinec' || docKind === 'dslx';
+      const isTclLang = docKind === 'tcl' || docKind === 'xdc';
+      const isBraceLang = docKind === 'pipelinec' || docKind === 'vivado-hls' || docKind === 'dslx' || isTclLang;
       const ranges = [];
       const stack = [];
       const openRe = isBraceLang
@@ -1054,7 +1297,10 @@ function registerHdlLanguageFeatures(context, index, options = {}) {
           : /\b(?:endmodule|endinterface|endpackage|endclass|endfunction|endtask|end|endcase|endgenerate|join|join_any|join_none|endproperty|endsequence|endgroup)\b/;
 
       for (let i = 0; i < doc.lineCount; i++) {
-        const text = doc.lineAt(i).text.replace(isVhdl ? /--.*$/ : /\/\/.*$/, '');
+        const rawLine = doc.lineAt(i).text;
+        const text = isTclLang
+          ? (rawLine.trim().startsWith('#') ? '' : rawLine.replace(/;\s*#.*$/, ''))
+          : rawLine.replace(isVhdl ? /--.*$/ : /\/\/.*$/, '');
         const hasOpen = openRe.test(text);
         const hasClose = closeRe.test(text);
         if (hasOpen && !hasClose) {

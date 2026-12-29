@@ -1,0 +1,74 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "XDC",
+  "scopeName": "source.xdc",
+  "fileTypes": ["xdc"],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#xdc-timing-commands" },
+    { "include": "#xdc-physical-commands" },
+    { "include": "#xdc-query-commands" },
+    { "include": "#xdc-properties" },
+    { "include": "#xdc-iostandards" },
+    { "include": "#xdc-booleans" },
+    { "include": "source.tcl" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.xdc",
+          "match": "(?:^|(?<=;))\\s*#.*$"
+        }
+      ]
+    },
+    "xdc-timing-commands": {
+      "patterns": [
+        {
+          "name": "keyword.control.timing.xdc",
+          "match": "\\b(create_clock|create_generated_clock|set_clock_groups|set_clock_latency|set_clock_uncertainty|set_clock_sense|set_propagated_clock|set_input_delay|set_output_delay|set_false_path|set_multicycle_path|set_max_delay|set_min_delay|set_bus_skew|set_data_check|set_case_analysis|set_disable_timing|set_max_time_borrow|set_external_delay|set_input_jitter|set_system_jitter|group_path|set_load|set_driving_cell|set_max_fanout|set_max_transition|set_max_capacitance|set_operating_conditions|set_units)\\b"
+        }
+      ]
+    },
+    "xdc-physical-commands": {
+      "patterns": [
+        {
+          "name": "support.function.physical.xdc",
+          "match": "\\b(set_property|reset_property|get_property|list_property|create_pblock|delete_pblocks|add_cells_to_pblock|remove_cells_from_pblock|resize_pblock|create_macro|update_macro|delete_macros|place_cell|unplace_cell|lock_design|create_debug_core|create_debug_port|connect_debug_port|set_debug_core_info|current_design|current_instance|set_package_pin_val)\\b"
+        }
+      ]
+    },
+    "xdc-query-commands": {
+      "patterns": [
+        {
+          "name": "support.function.query.xdc",
+          "match": "\\b(get_ports|get_pins|get_nets|get_cells|get_clocks|get_iobanks|get_package_pins|get_pblocks|get_sites|get_bels|get_tiles|get_nodes|get_pips|get_clock_regions|get_slrs|get_property|filter|all_inputs|all_outputs|all_registers|all_clocks|all_fanin|all_fanout|all_latches|all_ffs|all_rams|all_dsps)\\b"
+        }
+      ]
+    },
+    "xdc-properties": {
+      "patterns": [
+        {
+          "name": "constant.other.property.xdc",
+          "match": "\\b(PACKAGE_PIN|IOSTANDARD|SLEW|DRIVE|PULLUP|PULLDOWN|KEEPER|DIFF_TERM|DIFF_TERM_ADV|IN_TERM|OUT_TERM|OFFCHIP_TERM|ODT|IBUF_LOW_PWR|IOB|LOC|BEL|PROHIBIT|FIXED_ROUTE|LOCK_PINS|MARK_DEBUG|ASYNC_REG|DONT_TOUCH|KEEP_HIERARCHY|KEEP|CLOCK_DEDICATED_ROUTE|CLOCK_REGION|CLOCK_ROOT|USER_CLOCK_ROOT|MAX_FANOUT|RAM_STYLE|ROM_STYLE|USE_DSP|SHREG_EXTRACT|EXTRACT_ENABLE|EXTRACT_RESET|FSM_ENCODING|CFGBVS|CONFIG_VOLTAGE|CONFIG_MODE|INTERNAL_VREF|DCI_CASCADE|HD\\.CLK_SRC|HD\\.PARTPIN_RANGE|HD\\.PARTPIN_LOCS|BITSTREAM\\.[A-Z0-9_.]+|POST_CRC[A-Z0-9_.]*|IS_SOFT|CONTAIN_ROUTING|EXCLUDE_PLACEMENT|RESET_AFTER_RECONFIG|SNAPPING_MODE)\\b"
+        }
+      ]
+    },
+    "xdc-iostandards": {
+      "patterns": [
+        {
+          "name": "support.constant.iostandard.xdc",
+          "match": "\\b(LVCMOS12|LVCMOS15|LVCMOS18|LVCMOS25|LVCMOS33|LVTTL|LVDS|LVDS_25|LVDS_18|SUB_LVDS|DIFF_HSTL_I|DIFF_HSTL_II|DIFF_HSTL_I_18|DIFF_HSTL_II_18|HSTL_I|HSTL_II|HSTL_I_18|HSTL_II_18|SSTL12|SSTL135|SSTL15|SSTL18_I|SSTL18_II|DIFF_SSTL12|DIFF_SSTL135|DIFF_SSTL15|DIFF_SSTL18_I|DIFF_SSTL18_II|POD10|POD12|DIFF_POD10|DIFF_POD12|LVPECL|TMDS_33|MINI_LVDS_25|PPDS_25|RSDS_25|HSUL_12|DIFF_HSUL_12|MIPI_DPHY_DCI|FAST|SLOW)\\b"
+        }
+      ]
+    },
+    "xdc-booleans": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.xdc",
+          "match": "\\b(TRUE|FALSE|true|false|ON|OFF|YES|NO)\\b"
+        }
+      ]
+    }
+  }
+}

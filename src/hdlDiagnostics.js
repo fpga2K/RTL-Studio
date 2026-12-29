@@ -9,6 +9,8 @@ const vscode = require('vscode');
 const { collectProjectFiles } = require('./yosysRunner');
 const { isVhdlFile, isHdlFile, SV_EXTS, isDslxFile, isPipelinecFile, isPypelineFile } = require('./hdlIndex');
 const { resolveXlsToolchain, parseXlsDiagnostics } = require('./xlsSupport');
+const { isTclOrXdcFile, isXdcFile, lintTclXdcText } = require('./tclXdcSupport');
+const { isUcfFile, isVivadoHlsFile, lintUcfText, lintVivadoHlsText } = require('./hlsUcfSupport');
 const { computeFilesHash } = require('./artifactCache');
 const { generateVhdlBlackboxStubs } = require('./vhdlStubGen');
 const toolPaths = require('./toolPaths');
@@ -114,7 +116,10 @@ class HdlDiagnosticsManager {
   _isLintableHdlFile(filePath, text) {
     if (!filePath) return false;
     if (isDslxFile(filePath)) return true;
+    if (isTclOrXdcFile(filePath)) return true;
+    if (isUcfFile(filePath)) return true;
     if (isPipelinecFile(filePath, text) || isPypelineFile(filePath, text)) return false;
+    if (isVivadoHlsFile(filePath, text)) return true;
     if (isVhdlFile(filePath)) return true;
     return SV_EXTS.has(path.extname(filePath).toLowerCase());
   }
@@ -171,7 +176,13 @@ class HdlDiagnosticsManager {
       return;
     }
 
-    if (isDslxFile(filePath)) {
+    if (isTclOrXdcFile(filePath)) {
+      this._lintTclXdc(filePath, { unsavedText });
+    } else if (isUcfFile(filePath)) {
+      this._lintUcf(filePath, { unsavedText });
+    } else if (isVivadoHlsFile(filePath, typeof unsavedText === 'string' ? unsavedText : undefined)) {
+      this._lintVivadoHls(filePath, { unsavedText });
+    } else if (isDslxFile(filePath)) {
       this._lintDslx(filePath, { force, unsavedText });
     } else if (isVhdlFile(filePath)) {
       this._lintVhdl(filePath, { force, unsavedText });
@@ -562,6 +573,67 @@ class HdlDiagnosticsManager {
       }
     );
     this.activeRuns.set(scopeKey, { runId, child, cleanup: dirty.cleanup });
+  }
+
+  _lintTclXdc(filePath, { unsavedText = null } = {}) {
+    const absTarget = path.resolve(filePath);
+    let text = typeof unsavedText === 'string' ? unsavedText : '';
+    if (typeof unsavedText !== 'string') {
+      try { text = fs.readFileSync(absTarget, 'utf8'); } catch (_) { return; }
+    }
+    const isXdc = isXdcFile(absTarget);
+    const issues = lintTclXdcText(text, { isXdc });
+    const diags = issues.map((d) => {
+      const severity = d.severity === 'warning'
+        ? vscode.DiagnosticSeverity.Warning
+        : vscode.DiagnosticSeverity.Error;
+      const range = new vscode.Range(d.startLine, d.startCol, d.endLine, d.endCol);
+      const diag = new vscode.Diagnostic(range, d.message, severity);
+      diag.source = isXdc ? 'RTL Studio (xdc)' : 'RTL Studio (tcl)';
+      if (d.code) diag.code = d.code;
+      return diag;
+    });
+    this.collection.set(vscode.Uri.file(absTarget), diags);
+  }
+
+  _lintUcf(filePath, { unsavedText = null } = {}) {
+    const absTarget = path.resolve(filePath);
+    let text = typeof unsavedText === 'string' ? unsavedText : '';
+    if (typeof unsavedText !== 'string') {
+      try { text = fs.readFileSync(absTarget, 'utf8'); } catch (_) { return; }
+    }
+    const issues = lintUcfText(text);
+    const diags = issues.map((d) => {
+      const severity = d.severity === 'warning'
+        ? vscode.DiagnosticSeverity.Warning
+        : vscode.DiagnosticSeverity.Error;
+      const range = new vscode.Range(d.startLine, d.startCol, d.endLine, d.endCol);
+      const diag = new vscode.Diagnostic(range, d.message, severity);
+      diag.source = 'RTL Studio (ucf)';
+      if (d.code) diag.code = d.code;
+      return diag;
+    });
+    this.collection.set(vscode.Uri.file(absTarget), diags);
+  }
+
+  _lintVivadoHls(filePath, { unsavedText = null } = {}) {
+    const absTarget = path.resolve(filePath);
+    let text = typeof unsavedText === 'string' ? unsavedText : '';
+    if (typeof unsavedText !== 'string') {
+      try { text = fs.readFileSync(absTarget, 'utf8'); } catch (_) { return; }
+    }
+    const issues = lintVivadoHlsText(text);
+    const diags = issues.map((d) => {
+      const severity = d.severity === 'warning'
+        ? vscode.DiagnosticSeverity.Warning
+        : vscode.DiagnosticSeverity.Error;
+      const range = new vscode.Range(d.startLine, d.startCol, d.endLine, d.endCol);
+      const diag = new vscode.Diagnostic(range, d.message, severity);
+      diag.source = 'RTL Studio (vivado-hls)';
+      if (d.code) diag.code = d.code;
+      return diag;
+    });
+    this.collection.set(vscode.Uri.file(absTarget), diags);
   }
 }
 

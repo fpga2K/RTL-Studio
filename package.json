@@ -1,8 +1,8 @@
 {
   "name": "rtl-studio",
   "displayName": "RTLStudio",
-  "description": "VHDL-2019, Verilog-2005, SystemVerilog-2023, PipelineC, Pypeline, and Google XLS (DSLX) syntax highlighting, code navigation, real-time linting, design hierarchy, synthesis/simulation flows, and interactive RTL/testbench diagrams.",
-  "version": "0.12.6",
+  "description": "VHDL-2019, Verilog-2005, SystemVerilog-2023, PipelineC, Pypeline, Google XLS (DSLX), Vivado/Vitis HLS, TCL, XDC, and UCF syntax highlighting, code navigation, real-time linting, design hierarchy, synthesis/simulation flows, and interactive RTL/testbench diagrams.",
+  "version": "0.12.8",
   "publisher": "2siliconai",
   "repository": {
     "type": "git",
@@ -52,7 +52,16 @@
     "onCommand:rtlStudio.xlsTestInterpreter",
     "onCommand:rtlStudio.xlsSimulateWaveform",
     "onCommand:rtlStudio.xlsOpenSchematic",
-    "onCommand:rtlStudio.installXls"
+    "onCommand:rtlStudio.installXls",
+    "onLanguage:tcl",
+    "onLanguage:xdc",
+    "onLanguage:ucf",
+    "onLanguage:vivado-hls",
+    "workspaceContains:**/*.tcl",
+    "workspaceContains:**/*.xdc",
+    "workspaceContains:**/*.sdc",
+    "workspaceContains:**/*.ucf",
+    "workspaceContains:**/*.hls"
   ],
   "main": "./src/extension.js",
   "contributes": {
@@ -135,6 +144,63 @@
           ".x"
         ],
         "configuration": "./language-configuration-dslx.json"
+      },
+      {
+        "id": "tcl",
+        "aliases": [
+          "Tcl",
+          "TCL",
+          "tcl"
+        ],
+        "extensions": [
+          ".tcl",
+          ".tk",
+          ".do",
+          ".sdc"
+        ],
+        "configuration": "./language-configuration-tcl.json"
+      },
+      {
+        "id": "xdc",
+        "aliases": [
+          "XDC",
+          "xdc",
+          "Vivado Design Constraints"
+        ],
+        "extensions": [
+          ".xdc"
+        ],
+        "configuration": "./language-configuration-tcl.json"
+      },
+      {
+        "id": "ucf",
+        "aliases": [
+          "UCF",
+          "ucf",
+          "Xilinx ISE UCF"
+        ],
+        "extensions": [
+          ".ucf"
+        ],
+        "configuration": "./language-configuration-ucf.json"
+      },
+      {
+        "id": "vivado-hls",
+        "aliases": [
+          "Vivado HLS",
+          "Vitis HLS",
+          "vivado-hls"
+        ],
+        "extensions": [
+          ".hls",
+          ".hlscpp",
+          ".hlsh",
+          ".hls.cpp",
+          ".hls.hpp",
+          ".hls.c",
+          ".hls.h"
+        ],
+        "configuration": "./language-configuration-pipelinec.json"
       }
     ],
     "grammars": [
@@ -182,6 +248,34 @@
         "language": "dslx",
         "scopeName": "source.dslx",
         "path": "./syntaxes/dslx.tmLanguage.json"
+      },
+      {
+        "language": "tcl",
+        "scopeName": "source.tcl",
+        "path": "./syntaxes/tcl.tmLanguage.json"
+      },
+      {
+        "language": "xdc",
+        "scopeName": "source.xdc",
+        "path": "./syntaxes/xdc.tmLanguage.json"
+      },
+      {
+        "language": "ucf",
+        "scopeName": "source.ucf",
+        "path": "./syntaxes/ucf.tmLanguage.json"
+      },
+      {
+        "language": "vivado-hls",
+        "scopeName": "source.vivado-hls",
+        "path": "./syntaxes/vivado-hls.tmLanguage.json"
+      },
+      {
+        "scopeName": "vivado-hls.injection",
+        "path": "./syntaxes/vivado-hls.injection.tmLanguage.json",
+        "injectTo": [
+          "source.c",
+          "source.cpp"
+        ]
       }
     ],
     "views": {
@@ -1184,7 +1278,15 @@
     "hls",
     "dslx",
     "xls",
-    "google-xls"
+    "google-xls",
+    "tcl",
+    "xdc",
+    "sdc",
+    "ucf",
+    "ise",
+    "vivado",
+    "vivado-hls",
+    "vitis-hls"
   ],
   "extensionDependencies": [
     "lramseyer.vaporview"

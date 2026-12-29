@@ -1086,7 +1086,7 @@ class RtlProjectManager {
 
   exportBundle(extensionSettings) {
     return {
-      version: '0.12.6',
+      version: '0.12.8',
       exportedAt: new Date().toISOString(),
       activeProject: this.activeProjectName,
       projects: this.projects,

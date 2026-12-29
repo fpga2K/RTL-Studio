@@ -1,0 +1,113 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Xilinx ISE UCF",
+  "scopeName": "source.ucf",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#timespec-id" },
+    { "include": "#keywords" },
+    { "include": "#attributes" },
+    { "include": "#iostandards" },
+    { "include": "#units-and-numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.number-sign.ucf",
+          "match": "#.*$"
+        },
+        {
+          "name": "comment.line.double-slash.ucf",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.ucf",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.ucf",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.ucf",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "timespec-id": {
+      "patterns": [
+        {
+          "name": "entity.name.function.timespec.ucf",
+          "match": "\\bTS_[A-Za-z0-9_]+\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.directive.ucf",
+          "match": "(?i)\\b(NET|INST|PIN|TIMEGRP|TIMESPEC|AREA_GROUP|CONFIG|OFFSET|PROHIBIT|SYSTEM_JITTER|TEMPERATURE|VOLTAGE)\\b"
+        },
+        {
+          "name": "keyword.other.timing.ucf",
+          "match": "(?i)\\b(IN|OUT|BEFORE|AFTER|VALID|FROM|TO|THRU|PERIOD|HIGH|LOW|TIG|DATAPATHONLY|PRIORITY|RISING|FALLING|PHASE|FEEDBACK|INPUT_JITTER|TNM|TNM_NET|TPSYNC|TPTHRU|FFS|LATCHES|PADS|RAMS|DSPS|CPUS|HSIOS|GROUPS)\\b"
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "support.type.property-name.ucf",
+          "match": "(?i)\\b(LOC|IOSTANDARD|SLEW|DRIVE|PULLUP|PULLDOWN|KEEPER|DIFF_TERM|IN_TERM|OUT_TERM|IOB|IOBDELAY|RLOC|RLOC_ORIGIN|RLOC_RANGE|BLKNM|HBLKNM|U_SET|HU_SET|CLOCK_DEDICATED_ROUTE|MAXDELAY|MAXSKEW|KEEP|KEEP_HIERARCHY|SAVE|ASYNC_REG|DONT_TOUCH|RANGE|GROUP|COMPRESSION|MODE|DUTY_CYCLE_CORRECTION|VCCAUX|STEPPING|PART|POST_CRC|PROHIBIT|SUSPEND|NODELAY|FAST|SLOW|QUIETIO|TRUE|FALSE|AUTO|NONE|FORCE|ON|OFF)\\b"
+        }
+      ]
+    },
+    "iostandards": {
+      "patterns": [
+        {
+          "name": "constant.language.iostandard.ucf",
+          "match": "(?i)\\b(LVCMOS(?:12|15|18|25|33)|LVTTL|LVDS(?:_25|_33)?|BLVDS_25|MINI_LVDS_25|PPDS_25|RSDS_25|TMDS_33|DIFF_SSTL(?:15|18_I|18_II|2_I|2_II)|SSTL(?:15|18_I|18_II|2_I|2_II)|DIFF_HSTL(?:_I|_II|_I_18|_II_18)|HSTL(?:_I|_II|_III|_IV|_I_18|_II_18)|PCI33_3|PCI66_3|PCIX|GTL|GTLP|MOBILE_DDR)\\b"
+        }
+      ]
+    },
+    "units-and-numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.time.ucf",
+          "match": "(?i)\\b[0-9]+(?:\\.[0-9]+)?\\s*(?:ns|ps|us|ms|s|MHz|KHz|kHz|GHz|Hz|%)\\b"
+        },
+        {
+          "name": "constant.numeric.ucf",
+          "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.assignment.ucf",
+          "match": "="
+        },
+        {
+          "name": "punctuation.separator.pipe.ucf",
+          "match": "\\|"
+        },
+        {
+          "name": "punctuation.terminator.statement.ucf",
+          "match": ";"
+        }
+      ]
+    }
+  }
+}

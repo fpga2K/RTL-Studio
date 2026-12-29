@@ -1,6 +1,6 @@
 # RTLStudio — Project Overview & Detailed Design Specification
 
-> **Purpose:** Self-contained engineering handoff and architecture specification for any AI agent or developer taking over work on **RTLStudio**. Reading this document provides everything needed to understand the project from its initial release (`0.1.0`) to the current state (`0.12.6`), locate all files, understand dependencies and dataflows, run tests, avoid known pitfalls, and ship new releases.
+> **Purpose:** Self-contained engineering handoff and architecture specification for any AI agent or developer taking over work on **RTLStudio**. Reading this document provides everything needed to understand the project from its initial release (`0.1.0`) to the current state (`0.12.8`), locate all files, understand dependencies and dataflows, run tests, avoid known pitfalls, and ship new releases.
 
 ---
 
@@ -15,7 +15,7 @@
 | **Git Remote** | `https://github.com/fpga2K/RTL-Studio.git` (branch: `main`) |
 | **License** | MIT |
 | **VS Code Engine** | `^1.80.0` |
-| **Current Version** | `0.12.6` |
+| **Current Version** | `0.12.8` |
 | **Runtime npm Dependencies** | **Zero** (no `dependencies` or `node_modules`; pure Node.js built-ins + `vscode` API) |
 | **Extension Dependency** | `lramseyer.vaporview` (for `.fst`, `.vcd`, `.ghw` waveform viewing) |
 
@@ -34,7 +34,7 @@ RTLStudio is a VS Code HDL IDE extension with interactive block diagrams and FSM
 
 ---
 
-## 2. Release Evolution (`0.1.0` to `0.12.6`)
+## 2. Release Evolution (`0.1.0` to `0.12.8`)
 
 - **v0.1.0 — Initial Release:** Yosys `read_slang` RTL schematic viewer with bidirectional source-code cross-probing.
 - **v0.2.0 — Landscape Flow & IEEE Symbols:** Graphviz `dot` (`rankdir=LR`) layout, IEEE gate symbols (`AND`, `OR`, `XOR`/`XNOR`, `NOT`, `BUF`, `MUX`, `DFF`, ALU/comparators), Yosys-style port flags, **Hide clk/rst** toggle.
@@ -391,6 +391,12 @@ node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elabora
    - Merged Architecture mode (`src/architectureGraph.js`, `media/archRouter.js`), Datapath view (`src/datapath.js`), improved orthogonal wire routing (`media/webview.js`, `media/webview.css`), and automatic Black-Box Stub generation (`src/blackboxStubs.js`, `resolveDesignClosure()` in `src/yosysRunner.js`, cache `schemaVersion: 13`) from `BharathS11/RTL-Studio` (`#6`), covered by `test/blackboxAndArchitecture.test.js`.
    - Opening or focusing any `.x` file automatically writes `"rtlStudio.enableExternalLsp": true` to VS Code User (Global) Settings via `ensureExternalLspSettingEnabledForDslx()` (`vscode.ConfigurationTarget.Global`) so `dslx_ls` activates immediately.
    - Added `parseXlsDiagnostics()` (`src/xlsSupport.js`) and built-in `_lintDslx()` (`src/hdlDiagnostics.js`) backed by `ir_converter_main` (with `shouldSuppressForLsp` handoff when `dslx_ls` is ready, never invoking `slang`/`ghdl`), deduplicated `notifyOpen()` via `client.ensureOpen()`, and logged DSLX diagnostics live and on save to **Output → RTL Studio**.
+16. **TCL & Vivado XDC Language Support (`v0.12.7`):**
+   - Added `src/tclXdcSupport.js` (pure extension helpers, comment/string masking, `proc`/`namespace`/`set`/`create_clock`/`create_pblock` parser, `TCL_XDC_DOCS`, `XDC_COMMON_PROPERTIES`, and zero-dependency `lintTclXdcText()`), `syntaxes/tcl.tmLanguage.json`, `syntaxes/xdc.tmLanguage.json`, and `language-configuration-tcl.json` (bundled via `build_vsix.py`).
+   - Wired into `src/hdlIndex.js`, `src/hdlLanguageFeatures.js` (Hover, Autocomplete, Document Outline, Go to Definition, References, Rename, Folding, Formatting), and `src/hdlDiagnostics.js` (`_lintTclXdc`, isolated from `slang`/`ghdl`), covered by `test/tclXdcSupport.test.js`.
+17. **Vivado/Vitis HLS & Xilinx ISE UCF Language Support (`v0.12.8`):**
+   - Added `src/hlsUcfSupport.js` (pure dedicated + content-aware detection for `.hls`/`.hlscpp`/`.hlsh`/`.hls.{cpp,hpp,c,h}` and `.cpp`/`.hpp`/`.c`/`.h` + `.ucf`, UCF comment masking, UCF & Vivado HLS symbol parsers, `UCF_DOCS`, `UCF_IOSTANDARDS`, `HLS_PRAGMA_DOCS`, and zero-dependency `lintUcfText()`/`lintVivadoHlsText()`), `syntaxes/ucf.tmLanguage.json`, `syntaxes/vivado-hls.tmLanguage.json`, `syntaxes/vivado-hls.injection.tmLanguage.json` (`injectTo: source.c, source.cpp`), and `language-configuration-ucf.json` (bundled via `build_vsix.py`).
+   - Wired into `src/hdlIndex.js`, `src/hdlLanguageFeatures.js` (Hover, Autocomplete, Snippets, Document Outline, Go to Definition, References, Rename, Folding, Formatting), and `src/hdlDiagnostics.js` (`_lintUcf`/`_lintVivadoHls`, isolated from `slang`/`ghdl`/`ir_converter_main`), covered by `test/hlsUcfSupport.test.js`.
 
 ---
 

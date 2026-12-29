@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Vivado/Vitis HLS",
+  "scopeName": "source.vivado-hls",
+  "patterns": [
+    { "include": "#hls-pragmas" },
+    { "include": "#hls-types" },
+    { "include": "#hls-headers" },
+    { "include": "source.cpp" }
+  ],
+  "repository": {
+    "hls-pragmas": {
+      "patterns": [
+        {
+          "name": "meta.preprocessor.pragma.hls",
+          "begin": "^\\s*(#\\s*pragma)\\s+(HLS)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b",
+          "end": "(?<!\\\\)$",
+          "beginCaptures": {
+            "1": { "name": "keyword.control.directive.pragma.hls" },
+            "2": { "name": "storage.modifier.hls" },
+            "3": { "name": "entity.name.tag.pragma.hls" }
+          },
+          "patterns": [
+            {
+              "name": "variable.parameter.pragma.hls",
+              "match": "\\b(II|rewind|enable_flush|style|factor|dim|type|variable|mode|port|bundle|depth|offset|register|register_mode|num_read_outstanding|num_write_outstanding|max_read_burst_length|max_write_burst_length|latency|max_widen_bitwidth|min|max|avg|tripcount|impl|storage_type|op|limit|class|direction|distance|dependent|inter|intra|off|recursive|region|name|instance|core|reset|clock|return)\\b(?=\\s*=|\\b)"
+            },
+            {
+              "name": "constant.language.pragma.hls",
+              "match": "\\b(complete|cyclic|block|m_axi|s_axilite|axis|ap_fifo|ap_memory|ap_none|ap_vld|ap_ovld|ap_ack|ap_hs|ap_ctrl_hs|ap_ctrl_chain|ap_ctrl_none|bram|uram|lutram|srl|dsp|fabric|ram_1p|ram_2p|ram_s2p|ram_t2p|rom_1p|rom_2p|fifo|slave|direct|forward|reverse|both|true|false|raw|war|waw|stp|frp|flp)\\b"
+            },
+            {
+              "name": "constant.numeric.hls",
+              "match": "\\b[0-9]+\\b"
+            },
+            {
+              "name": "keyword.operator.assignment.hls",
+              "match": "="
+            }
+          ]
+        }
+      ]
+    },
+    "hls-types": {
+      "patterns": [
+        {
+          "name": "storage.type.hardware.hls",
+          "match": "\\b(ap_u?int|ap_u?fixed|ap_float|ap_axis|ap_axiu|ap_q_mode|ap_o_mode|ap_shift_reg|ap_rgb|ap_wait_n|ap_wait_until)\\b"
+        },
+        {
+          "name": "support.class.hls",
+          "match": "\\bhls::(stream|vector|axis|burst_maxi|task|stream_of_blocks|fifo|LineBuffer|Window|Mat|Scalar|Point|Size|Rect|x_complex|complex)\\b"
+        }
+      ]
+    },
+    "hls-headers": {
+      "patterns": [
+        {
+          "name": "string.quoted.other.lt-gt.include.hls",
+          "match": "[<\"]\\s*(ap_int\\.h|ap_fixed\\.h|ap_axi_sdata\\.h|ap_shift_reg\\.h|ap_utils\\.h|hls_stream\\.h|hls_math\\.h|hls_vector\\.h|hls_task\\.h|hls_burst_maxi\\.h|hls_streamofblocks\\.h|hls_fft\\.h|hls_fir\\.h|hls_linear_algebra\\.h|hls_dsp\\.h|etc/autopilot_ssdm_op\\.h)\\s*[>\"]"
+        }
+      ]
+    }
+  }
+}

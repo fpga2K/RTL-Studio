@@ -17,10 +17,28 @@ const {
   maskDslxComments,
   parseDslxFile
 } = require('./xlsSupport');
+const {
+  TCL_EXTS,
+  XDC_EXTS,
+  isTclFile,
+  isXdcFile,
+  isTclOrXdcFile,
+  maskTclComments,
+  parseTclXdcFile
+} = require('./tclXdcSupport');
+const {
+  UCF_EXTS,
+  HLS_DEDICATED_EXTS,
+  isUcfFile,
+  isVivadoHlsFile,
+  maskUcfComments,
+  parseUcfFile,
+  parseVivadoHlsFile
+} = require('./hlsUcfSupport');
 
 const SV_EXTS = new Set(['.sv', '.svh', '.sva', '.svp', '.v', '.vh', '.vl']);
 const VHDL_EXTS = new Set(['.vhd', '.vhdl', '.vho', '.vht']);
-const ALL_HDL_EXTS = new Set([...SV_EXTS, ...VHDL_EXTS, ...PIPELINEC_DEDICATED_EXTS, ...PYPELINE_DEDICATED_EXTS, ...DSLX_EXTS]);
+const ALL_HDL_EXTS = new Set([...SV_EXTS, ...VHDL_EXTS, ...PIPELINEC_DEDICATED_EXTS, ...PYPELINE_DEDICATED_EXTS, ...DSLX_EXTS, ...TCL_EXTS, ...XDC_EXTS, ...UCF_EXTS, ...HLS_DEDICATED_EXTS]);
 
 const SV_KEYWORDS = new Set([
   'module', 'endmodule', 'interface', 'endinterface', 'package', 'endpackage',
@@ -58,7 +76,8 @@ const VHDL_KEYWORDS = new Set([
 function isHdlFile(filePath, text) {
   if (!filePath) return false;
   if (ALL_HDL_EXTS.has(path.extname(filePath).toLowerCase())) return true;
-  return detectPypelinecKind(filePath, text) !== null;
+  if (detectPypelinecKind(filePath, text) !== null) return true;
+  return isVivadoHlsFile(filePath, text);
 }
 
 function isVhdlFile(filePath) {
@@ -656,22 +675,37 @@ class HdlProjectIndex {
       return false;
     }
     const dslx = isDslxFile(abs);
-    const pKind = dslx ? null : detectPypelinecKind(abs, text);
-    const isVhdl = !dslx && !pKind && isVhdlFile(abs);
+    const tclOrXdc = !dslx && isTclOrXdcFile(abs);
+    const isXdc = tclOrXdc && isXdcFile(abs);
+    const isTcl = tclOrXdc && !isXdc;
+    const isUcf = !dslx && !tclOrXdc && isUcfFile(abs);
+    const pKind = (dslx || tclOrXdc || isUcf) ? null : detectPypelinecKind(abs, text);
+    const isVivadoHls = !dslx && !tclOrXdc && !isUcf && !pKind && isVivadoHlsFile(abs, text);
+    const isVhdl = !dslx && !tclOrXdc && !isUcf && !pKind && !isVivadoHls && isVhdlFile(abs);
     const parsed = dslx
       ? parseDslxFile(abs, text)
-      : pKind === 'pipelinec'
-        ? parsePipelinecFile(abs, text)
-        : pKind === 'pypeline'
-          ? parsePypelineFile(abs, text)
-          : isVhdl
-            ? parseVhdlFile(abs, text)
-            : parseSvFile(abs, text);
+      : tclOrXdc
+        ? parseTclXdcFile(abs, text)
+        : isUcf
+          ? parseUcfFile(abs, text)
+          : pKind === 'pipelinec'
+            ? parsePipelinecFile(abs, text)
+            : pKind === 'pypeline'
+              ? parsePypelineFile(abs, text)
+              : isVivadoHls
+                ? parseVivadoHlsFile(abs, text)
+                : isVhdl
+                  ? parseVhdlFile(abs, text)
+                  : parseSvFile(abs, text);
     this.fileData.set(abs, {
       ...parsed,
       text,
       isVhdl,
       isDslx: dslx,
+      isTcl,
+      isXdc,
+      isUcf,
+      isVivadoHls,
       isPipelinec: pKind === 'pipelinec',
       isPypeline: pKind === 'pypeline',
       mtimeMs: meta.mtimeMs !== undefined ? meta.mtimeMs : (existing ? existing.mtimeMs : 0),
@@ -859,11 +893,15 @@ class HdlProjectIndex {
       if (!data) continue;
       const masked = data.isDslx
         ? maskDslxComments(data.text)
-        : data.isPipelinec
-          ? maskCComments(data.text)
-          : data.isPypeline
-            ? maskPyComments(data.text)
-            : maskCommentsAndStrings(data.text, data.isVhdl);
+        : (data.isTcl || data.isXdc)
+          ? maskTclComments(data.text)
+          : data.isUcf
+            ? maskUcfComments(data.text)
+            : (data.isPipelinec || data.isVivadoHls)
+              ? maskCComments(data.text)
+              : data.isPypeline
+                ? maskPyComments(data.text)
+                : maskCommentsAndStrings(data.text, data.isVhdl);
       const lines = masked.split(/\r?\n/);
       for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
         re.lastIndex = 0;
@@ -889,10 +927,19 @@ module.exports = {
   isPipelinecFile,
   isPypelineFile,
   isDslxFile,
+  isTclFile,
+  isXdcFile,
+  isTclOrXdcFile,
+  isUcfFile,
+  isVivadoHlsFile,
   maskCommentsAndStrings,
   SV_EXTS,
   VHDL_EXTS,
   PIPELINEC_DEDICATED_EXTS,
   PYPELINE_DEDICATED_EXTS,
-  DSLX_EXTS
+  DSLX_EXTS,
+  TCL_EXTS,
+  XDC_EXTS,
+  UCF_EXTS,
+  HLS_DEDICATED_EXTS
 };
