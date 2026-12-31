@@ -2,7 +2,7 @@
   "name": "rtl-studio",
   "displayName": "RTLStudio",
   "description": "VHDL-2019, Verilog-2005, SystemVerilog-2023, PipelineC, Pypeline, Google XLS (DSLX), Vivado/Vitis HLS, TCL, XDC, and UCF syntax highlighting, code navigation, real-time linting, design hierarchy, synthesis/simulation flows, and interactive RTL/testbench diagrams.",
-  "version": "0.12.8",
+  "version": "0.12.9",
   "publisher": "2siliconai",
   "repository": {
     "type": "git",
@@ -34,6 +34,8 @@
     "onCommand:rtlSchematic.openDiagram",
     "onCommand:rtlSchematic.viewInDiagram",
     "onCommand:rtlStudio.showFsmDiagram",
+    "onCommand:rtlStudio.traceSignal",
+    "onView:rtlStudio.signalTraceView",
     "onView:rtlStudio.projectsView",
     "onView:rtlStudio.filesView",
     "onView:rtlStudio.configurationView",
@@ -293,6 +295,10 @@
           "name": "Hierarchy"
         },
         {
+          "id": "rtlStudio.signalTraceView",
+          "name": "Signal Trace"
+        },
+        {
           "id": "rtlStudio.watchersView",
           "name": "Watchers"
         },
@@ -332,6 +338,26 @@
         "command": "rtlStudio.showFsmDiagram",
         "title": "RTLStudio: Show FSM Diagram",
         "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "rtlStudio.traceSignal",
+        "title": "RTLStudio: Trace Signal Readers & Writers",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "rtlStudio.toggleSignalTraceScope",
+        "title": "Toggle Trace Scope (Recursive / Module Only)",
+        "icon": "$(telescope)"
+      },
+      {
+        "command": "rtlStudio.refreshSignalTrace",
+        "title": "Refresh Signal Trace",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "rtlStudio.clearSignalTrace",
+        "title": "Clear Signal Trace",
+        "icon": "$(clear-all)"
       },
       {
         "command": "rtlSchematic.setHierarchyTop",
@@ -598,6 +624,11 @@
           "group": "navigation@2"
         },
         {
+          "command": "rtlStudio.traceSignal",
+          "when": "resourceExtname == .sv || resourceExtname == .v || resourceExtname == .svh || resourceExtname == .vhd || resourceExtname == .vhdl || editorLangId == systemverilog || editorLangId == verilog || editorLangId == vhdl",
+          "group": "navigation@3"
+        },
+        {
           "command": "rtlStudio.pipelinecCompile",
           "when": "resourceLangId == pipelinec || resourceLangId == pypeline || resourceLangId == c || resourceLangId == python",
           "group": "rtlStudio@10"
@@ -715,6 +746,21 @@
           "command": "rtlSchematic.refreshHierarchy",
           "when": "view == rtlSchematic.hierarchyView",
           "group": "navigation"
+        },
+        {
+          "command": "rtlStudio.toggleSignalTraceScope",
+          "when": "view == rtlStudio.signalTraceView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "rtlStudio.refreshSignalTrace",
+          "when": "view == rtlStudio.signalTraceView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "rtlStudio.clearSignalTrace",
+          "when": "view == rtlStudio.signalTraceView",
+          "group": "navigation@3"
         },
         {
           "command": "rtlStudio.addWatcher",
@@ -918,7 +964,35 @@
           "type": "boolean",
           "default": true,
           "scope": "application",
-          "description": "Show inline CodeLens actions (Open Schematic, reference counts) above module, interface, and entity declarations."
+          "description": "Show inline CodeLens actions (Open Schematic, reference counts, signal trace) above declarations."
+        },
+        "rtlStudio.showSignalTraceCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Show inline CodeLens actions above SystemVerilog, Verilog, and VHDL port and signal declarations to trace writers and readers."
+        },
+        "rtlStudio.signalTraceScope": {
+          "type": "string",
+          "enum": [
+            "recursive",
+            "module"
+          ],
+          "default": "recursive",
+          "enumDescriptions": [
+            "Trace recursively across module hierarchy and SV/Verilog <-> VHDL language boundaries to leaf drivers and loads",
+            "Trace writers and readers within the current module/entity only"
+          ],
+          "scope": "application",
+          "description": "Default scope for Signal Readers & Writers tracing."
+        },
+        "rtlStudio.signalTraceMaxDepth": {
+          "type": "integer",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 32,
+          "scope": "application",
+          "description": "Maximum hierarchy depth when recursively tracing signal writers and readers."
         },
         "rtlStudio.hideClkRstByDefault": {
           "type": "boolean",

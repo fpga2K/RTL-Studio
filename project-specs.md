@@ -1,6 +1,6 @@
 # RTLStudio — Project Overview & Detailed Design Specification
 
-> **Purpose:** Self-contained engineering handoff and architecture specification for any AI agent or developer taking over work on **RTLStudio**. Reading this document provides everything needed to understand the project from its initial release (`0.1.0`) to the current state (`0.12.8`), locate all files, understand dependencies and dataflows, run tests, avoid known pitfalls, and ship new releases.
+> **Purpose:** Self-contained engineering handoff and architecture specification for any AI agent or developer taking over work on **RTLStudio**. Reading this document provides everything needed to understand the project from its initial release (`0.1.0`) to the current state (`0.12.9`), locate all files, understand dependencies and dataflows, run tests, avoid known pitfalls, and ship new releases.
 
 ---
 
@@ -15,7 +15,7 @@
 | **Git Remote** | `https://github.com/fpga2K/RTL-Studio.git` (branch: `main`) |
 | **License** | MIT |
 | **VS Code Engine** | `^1.80.0` |
-| **Current Version** | `0.12.8` |
+| **Current Version** | `0.12.9` |
 | **Runtime npm Dependencies** | **Zero** (no `dependencies` or `node_modules`; pure Node.js built-ins + `vscode` API) |
 | **Extension Dependency** | `lramseyer.vaporview` (for `.fst`, `.vcd`, `.ghw` waveform viewing) |
 
@@ -34,7 +34,7 @@ RTLStudio is a VS Code HDL IDE extension with interactive block diagrams and FSM
 
 ---
 
-## 2. Release Evolution (`0.1.0` to `0.12.8`)
+## 2. Release Evolution (`0.1.0` to `0.12.9`)
 
 - **v0.1.0 — Initial Release:** Yosys `read_slang` RTL schematic viewer with bidirectional source-code cross-probing.
 - **v0.2.0 — Landscape Flow & IEEE Symbols:** Graphviz `dot` (`rankdir=LR`) layout, IEEE gate symbols (`AND`, `OR`, `XOR`/`XNOR`, `NOT`, `BUF`, `MUX`, `DFF`, ALU/comparators), Yosys-style port flags, **Hide clk/rst** toggle.
@@ -397,6 +397,9 @@ node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elabora
 17. **Vivado/Vitis HLS & Xilinx ISE UCF Language Support (`v0.12.8`):**
    - Added `src/hlsUcfSupport.js` (pure dedicated + content-aware detection for `.hls`/`.hlscpp`/`.hlsh`/`.hls.{cpp,hpp,c,h}` and `.cpp`/`.hpp`/`.c`/`.h` + `.ucf`, UCF comment masking, UCF & Vivado HLS symbol parsers, `UCF_DOCS`, `UCF_IOSTANDARDS`, `HLS_PRAGMA_DOCS`, and zero-dependency `lintUcfText()`/`lintVivadoHlsText()`), `syntaxes/ucf.tmLanguage.json`, `syntaxes/vivado-hls.tmLanguage.json`, `syntaxes/vivado-hls.injection.tmLanguage.json` (`injectTo: source.c, source.cpp`), and `language-configuration-ucf.json` (bundled via `build_vsix.py`).
    - Wired into `src/hdlIndex.js`, `src/hdlLanguageFeatures.js` (Hover, Autocomplete, Snippets, Document Outline, Go to Definition, References, Rename, Folding, Formatting), and `src/hdlDiagnostics.js` (`_lintUcf`/`_lintVivadoHls`, isolated from `slang`/`ghdl`/`ir_converter_main`), covered by `test/hlsUcfSupport.test.js`.
+18. **Signal Readers & Writers Tracing (`v0.12.9`):**
+   - Added `src/signalTracer.js` (pure Node.js, zero `vscode` dependency): elaborates SV/Verilog via Yosys (`read_slang`/`-m slang`/`read_verilog`) and VHDL via GHDL (`yosys -m ghdl` + `ghdl --synth --out=verilog` fallback with source back-annotation), builds bit-accurate writer/reader graphs, crosses mixed-language `SV/Verilog ↔ VHDL` boundaries recursively both downward (`stubOriginMap` + `HdlProjectIndex`) and upward (`findParentConnectedSignal`), and maintains an LRU netlist cache (`SignalTraceManager`) for synchronous CodeLens counts.
+   - Added `src/signalTraceView.js` (`SignalTraceTreeProvider` for `rtlStudio.signalTraceView`) and wired live CodeLenses (`src/hdlLanguageFeatures.js`), inline QuickPick/Peek (`editor.action.showReferences`), and scope toggle/refresh/clear commands (`src/extension.js`, `package.json`), covered by `test/signalTracer.test.js`.
 
 ---
 

@@ -12,6 +12,8 @@ const { HdlProjectIndex, isHdlFile } = require('./hdlIndex');
 const { registerHdlLanguageFeatures } = require('./hdlLanguageFeatures');
 const { HdlDiagnosticsManager } = require('./hdlDiagnostics');
 const { HdlHierarchyProvider } = require('./hdlHierarchyView');
+const { SignalTraceManager, flattenTraceNodes } = require('./signalTracer');
+const { SignalTraceTreeProvider } = require('./signalTraceView');
 const { RtlProjectManager } = require('./projectManager');
 const { RtlStudioLogger } = require('./logger');
 const {
@@ -1089,7 +1091,11 @@ function activate(context) {
   statusBarItem.show();
 
   // 2. Register ALL commands, menus, providers, and views IMMEDIATELY (0 ms blocking!)
-  registerHdlLanguageFeatures(context, hdlIndex, { getLspManager: () => activeLspManager });
+  const signalTraceManager = new SignalTraceManager();
+  const signalTraceProvider = new SignalTraceTreeProvider();
+  let lastTraceRequest = null;
+
+  registerHdlLanguageFeatures(context, hdlIndex, { getLspManager: () => activeLspManager, signalTraceManager });
 
   const projectsProvider = new ProjectsTreeProvider(projectManager);
   const filesProvider = new FilesLibrariesTreeProvider(projectManager);
@@ -1114,6 +1120,7 @@ function activate(context) {
 
   const onLanguageStandardsChanged = (updated) => {
     graphCache.clear();
+    signalTraceManager.clearCache();
     diagManager.invalidateCache();
     logger.info(`Updated project language standards: Verilog=${updated.verilog}, SystemVerilog=${updated.systemVerilog}, VHDL=${updated.vhdl}`);
     if (vscode.window.activeTextEditor) {
@@ -1127,6 +1134,10 @@ function activate(context) {
   const filesView = vscode.window.createTreeView('rtlStudio.filesView', { treeDataProvider: filesProvider, showCollapseAll: true });
   const treeView = vscode.window.createTreeView('rtlSchematic.hierarchyView', {
     treeDataProvider: hierarchyProvider,
+    showCollapseAll: true
+  });
+  const signalTraceView = vscode.window.createTreeView('rtlStudio.signalTraceView', {
+    treeDataProvider: signalTraceProvider,
     showCollapseAll: true
   });
   const watchersView = vscode.window.createTreeView('rtlStudio.watchersView', { treeDataProvider: watchersProvider });
@@ -1162,6 +1173,7 @@ function activate(context) {
     const configSub = vscode.workspace.onDidChangeConfiguration((e) => {
       if (e && e.affectsConfiguration && !e.affectsConfiguration(settingsStore.SETTINGS_SECTION)) return;
       graphCache.clear();
+      signalTraceManager.clearCache();
       diagManager.invalidateCache();
       captureSettingsIntoFile(projectManager);
       configProvider.refresh();
@@ -1223,6 +1235,7 @@ function activate(context) {
           changeIndexTimers.delete(key);
         }
         hdlIndex.indexFileText(doc.uri.fsPath, txt);
+        signalTraceManager.invalidateFile(doc.uri.fsPath);
         hierarchyProvider.refresh();
         if (isDslxFile(doc.uri.fsPath) && activeLspManager && activeLspManager.isLanguageServed(doc.languageId, doc.uri.fsPath)) {
           const cached = activeLspManager.getLastDiagnostics(doc.uri.toString());
@@ -2470,8 +2483,207 @@ function activate(context) {
     }
   };
 
+  // Helper to run Signal Readers & Writers trace (Yosys for SV/Verilog, GHDL for VHDL, crossing mixed-language boundaries)
+  const runSignalTrace = async ({ filePath, moduleName, signalName, line = 0, showQuickPick = true, force = false }) => {
+    const cfg = vscode.workspace.getConfiguration('rtlStudio');
+    const scope = cfg.get('signalTraceScope', 'recursive') === 'module' ? 'module' : 'recursive';
+    const maxDepth = Math.max(1, Math.min(32, Number(cfg.get('signalTraceMaxDepth', 8)) || 8));
+    const toolchain = getToolchain();
+    const toolArgs = getToolArgs(projectManager);
+    const standards = projectManager.getEffectiveLanguageStandardsForFile(filePath);
+    const extraVhdlFiles = getActiveProjectVhdlFiles(projectManager);
+    const searchFiles = getModuleSearchFiles(projectManager);
+
+    const modName = moduleName || extractModuleName(filePath);
+    const frontend = isVhdlFile(filePath) ? 'GHDL' : 'Yosys';
+    setStatusBusy(`Tracing ${modName}.${signalName} (${frontend})…`);
+    try {
+      const result = await signalTraceManager.traceSignal({
+        filePath,
+        moduleName: modName,
+        signalName,
+        scope,
+        maxDepth,
+        hdlIndex,
+        env: {
+          yosysPath: toolchain.yosys,
+          ghdlPath: toolchain.ghdl,
+          toolchain,
+          languageStandards: standards,
+          toolArgs,
+          extraVhdlFiles,
+          searchFiles,
+          logger,
+          force
+        }
+      });
+      lastTraceRequest = { filePath, moduleName: modName, signalName, line };
+      signalTraceProvider.setTraceResult(result);
+      logger.info(
+        `Signal trace ${result.moduleName}.${result.signalName} (${scope}): ` +
+        `${result.writers.length} writer(s), ${result.readers.length} reader(s)` +
+        (result.summary.crossLanguageHops ? `, ${result.summary.crossLanguageHops} cross-language hop(s)` : '')
+      );
+
+      if (!showQuickPick) return result;
+
+      const flatWriters = flattenTraceNodes(result.writers, 'writer');
+      const flatReaders = flattenTraceNodes(result.readers, 'reader');
+      const allFlat = [...flatWriters, ...flatReaders];
+      const peekLocations = [];
+      const seenLocs = new Set();
+      for (const item of allFlat) {
+        if (!item.loc || !item.loc.file || !fs.existsSync(item.loc.file)) continue;
+        const k = `${path.resolve(item.loc.file)}:${item.loc.startLine}`;
+        if (seenLocs.has(k)) continue;
+        seenLocs.add(k);
+        const l0 = Math.max(0, (item.loc.startLine || 1) - 1);
+        const c0 = Math.max(0, (item.loc.startCol || 1) - 1);
+        peekLocations.push(new vscode.Location(vscode.Uri.file(item.loc.file), new vscode.Range(l0, c0, l0, c0 + 1)));
+      }
+
+      const qpItems = [];
+      if (peekLocations.length > 0) {
+        qpItems.push({
+          label: `$(references) Open All in Inline Peek View (${peekLocations.length} location${peekLocations.length === 1 ? '' : 's'})`,
+          description: `${result.writers.length} writer(s) · ${result.readers.length} reader(s)`,
+          action: 'peek'
+        });
+      }
+      qpItems.push({
+        label: '$(list-tree) Focus Signal Trace Sidebar',
+        description: `Scope: ${scope === 'recursive' ? 'Recursive' : 'Module Only'}`,
+        action: 'focusView'
+      });
+      qpItems.push({
+        label: `$(telescope) Switch Scope to ${scope === 'recursive' ? 'Current Module Only' : 'Recursive Across Hierarchy'}`,
+        description: 'Toggles rtlStudio.signalTraceScope',
+        action: 'toggleScope'
+      });
+
+      for (const w of flatWriters) {
+        const xTag = w.crossLanguage ? (w.crossLanguage === 'sv->vhdl' ? ' [SV → VHDL]' : ' [VHDL → SV]') : '';
+        const locStr = w.loc && w.loc.file ? `${path.basename(w.loc.file)}:${w.loc.startLine}` : '';
+        qpItems.push({
+          label: `$(arrow-down) Writer: ${w.label}${xTag}`,
+          description: locStr,
+          detail: w.detail || w.hierarchyPath,
+          loc: w.loc
+        });
+      }
+      for (const r of flatReaders) {
+        const xTag = r.crossLanguage ? (r.crossLanguage === 'sv->vhdl' ? ' [SV → VHDL]' : ' [VHDL → SV]') : '';
+        const locStr = r.loc && r.loc.file ? `${path.basename(r.loc.file)}:${r.loc.startLine}` : '';
+        qpItems.push({
+          label: `$(arrow-up) Reader: ${r.label}${xTag}`,
+          description: locStr,
+          detail: r.detail || r.hierarchyPath,
+          loc: r.loc
+        });
+      }
+
+      if (allFlat.length === 0) {
+        vscode.window.showInformationMessage(
+          result.notFoundInNetlist
+            ? `Signal '${signalName}' was optimized away or not found in the elaborated netlist for ${modName}.`
+            : `No writers or readers found for '${modName}.${signalName}'.`
+        );
+        return result;
+      }
+
+      const picked = await vscode.window.showQuickPick(qpItems, {
+        placeHolder: `${result.moduleName}.${result.signalName} — ${result.writers.length} writer(s), ${result.readers.length} reader(s) (${scope})`,
+        matchOnDescription: true,
+        matchOnDetail: true
+      });
+      if (!picked) return result;
+      if (picked.action === 'peek') {
+        const targetUri = vscode.Uri.file(filePath);
+        const pos = new vscode.Position(Math.max(0, Number(line) || 0), 0);
+        await vscode.commands.executeCommand('editor.action.showReferences', targetUri, pos, peekLocations);
+      } else if (picked.action === 'focusView') {
+        await vscode.commands.executeCommand('rtlStudio.signalTraceView.focus');
+      } else if (picked.action === 'toggleScope') {
+        await vscode.commands.executeCommand('rtlStudio.toggleSignalTraceScope');
+      } else if (picked.loc) {
+        await revealSourceLocation(picked.loc, picked.label, false);
+      }
+      return result;
+    } catch (err) {
+      logger.error(err.message || String(err));
+      vscode.window.showErrorMessage(err.message || String(err));
+      return null;
+    } finally {
+      setStatusReady(hdlIndex);
+    }
+  };
+
   // RTL Studio Sidebar & Project/Library/Extension Settings Commands
   const studioCmds = [
+    vscode.commands.registerCommand('rtlStudio.traceSignal', async (uriOrArg, moduleNameArg, signalNameArg, lineArg) => {
+      const editor = vscode.window.activeTextEditor;
+      if (editor && editor.viewColumn) sourceViewColumn = editor.viewColumn;
+      let filePath = (uriOrArg && uriOrArg.fsPath) || (typeof uriOrArg === 'string' ? uriOrArg : '');
+      let moduleName = typeof moduleNameArg === 'string' ? moduleNameArg : '';
+      let signalName = typeof signalNameArg === 'string' ? signalNameArg : '';
+      let line = typeof lineArg === 'number' ? lineArg : 0;
+
+      if (!filePath && editor && editor.document && editor.document.uri.scheme === 'file') {
+        filePath = editor.document.uri.fsPath;
+      }
+      if (!filePath) {
+        vscode.window.showWarningMessage('Open a SystemVerilog, Verilog, or VHDL file and select a signal to trace.');
+        return;
+      }
+      if (!signalName && editor && editor.document) {
+        const pos = editor.selection.active;
+        line = pos.line;
+        const wr = editor.document.getWordRangeAtPosition(pos, /[A-Za-z_][A-Za-z0-9_$]*/);
+        if (wr) signalName = editor.document.getText(wr);
+      }
+      if (!signalName) {
+        vscode.window.showWarningMessage('Place the cursor on a signal or port name (or click a Signal Trace CodeLens).');
+        return;
+      }
+      if (!moduleName) {
+        hdlIndex.ensureProjectIndexed(filePath);
+        const syms = hdlIndex.getFileSymbols(filePath);
+        const enclosing = syms.find(s => (s.kind === 'module' || s.kind === 'entity') && line >= s.line && (!s.endLine || line <= s.endLine));
+        moduleName = (enclosing && enclosing.name) || extractModuleName(filePath);
+      }
+      await runSignalTrace({ filePath, moduleName, signalName, line, showQuickPick: true });
+    }),
+    vscode.commands.registerCommand('rtlStudio.jumpToTraceLocation', async (loc) => {
+      if (loc && loc.file) {
+        await revealSourceLocation(loc, '', false);
+      }
+    }),
+    vscode.commands.registerCommand('rtlStudio.toggleSignalTraceScope', async () => {
+      const cfg = vscode.workspace.getConfiguration('rtlStudio');
+      const cur = cfg.get('signalTraceScope', 'recursive') === 'module' ? 'module' : 'recursive';
+      const next = cur === 'recursive' ? 'module' : 'recursive';
+      if (typeof cfg.update === 'function') {
+        await cfg.update('signalTraceScope', next, vscode.ConfigurationTarget.Global);
+      }
+      logger.info(`Signal trace scope switched to: ${next}`);
+      if (lastTraceRequest) {
+        await runSignalTrace({ ...lastTraceRequest, showQuickPick: false });
+      } else {
+        vscode.window.showInformationMessage(`Signal trace scope set to: ${next === 'recursive' ? 'Recursive (across hierarchy)' : 'Current Module Only'}.`);
+      }
+    }),
+    vscode.commands.registerCommand('rtlStudio.refreshSignalTrace', async () => {
+      if (!lastTraceRequest) {
+        vscode.window.showInformationMessage('No active signal trace to refresh.');
+        return;
+      }
+      signalTraceManager.invalidateFile(lastTraceRequest.filePath);
+      await runSignalTrace({ ...lastTraceRequest, showQuickPick: false, force: true });
+    }),
+    vscode.commands.registerCommand('rtlStudio.clearSignalTrace', () => {
+      lastTraceRequest = null;
+      signalTraceProvider.clear();
+    }),
     vscode.commands.registerCommand('rtlStudio.showFsmDiagram', async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
@@ -3356,7 +3568,7 @@ function activate(context) {
 
   // --- v0.10.0 Track 2: Built-In Read-Only MCP Server (127.0.0.1) ---
   const buildMcpRouter = () => new McpRouter({
-    serverVersion: '0.12.8',
+    serverVersion: '0.12.9',
     workspaceRoots: [primaryRoot, ...projectManager.getResolvedSourceFolders().map(sf => sf.absPath)].filter(Boolean),
     handlers: {
       rtl_list_projects: async () => ({
@@ -3645,6 +3857,7 @@ function activate(context) {
     projectsView,
     filesView,
     treeView,
+    signalTraceView,
     watchersView,
     tasksView,
     testbenchesView,

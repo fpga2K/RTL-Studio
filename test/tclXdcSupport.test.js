@@ -196,10 +196,10 @@ test('HdlDiagnosticsManager routes .tcl and .xdc to _lintTclXdc and never invoke
   }
 });
 
-test('package.json, grammars, and language-configuration-tcl.json are valid for v0.12.8', () => {
+test('package.json, grammars, and language-configuration-tcl.json are valid for v0.12.9', () => {
   const root = path.join(__dirname, '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '0.12.8');
+  assert.equal(pkg.version, '0.12.9');
 
   const langs = pkg.contributes.languages;
   const tclLang = langs.find(l => l.id === 'tcl');

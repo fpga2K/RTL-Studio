@@ -1184,8 +1184,18 @@ function registerHdlLanguageFeatures(context, index, options = {}) {
     }
   }, '(', ','));
 
-  // 11. Code Lenses above every module, entity, interface, and PipelineC/Pypeline @MAIN unit
+  // 11. Code Lenses above every module, entity, interface, PipelineC/Pypeline @MAIN unit,
+  //     and SV/Verilog/VHDL port & signal declarations (live cached writer/reader counts)
+  const codeLensEmitter = typeof vscode.EventEmitter === 'function' ? new vscode.EventEmitter() : null;
+  if (codeLensEmitter) subs.push(codeLensEmitter);
+  const signalTraceManager = options.signalTraceManager || null;
+  if (signalTraceManager && typeof signalTraceManager.onDidUpdateCache === 'function' && codeLensEmitter) {
+    const unsubTrace = signalTraceManager.onDidUpdateCache(() => codeLensEmitter.fire());
+    subs.push({ dispose: () => { if (typeof unsubTrace === 'function') unsubTrace(); } });
+  }
+
   subs.push(vscode.languages.registerCodeLensProvider(HDL_SELECTOR, {
+    onDidChangeCodeLenses: codeLensEmitter ? codeLensEmitter.event : undefined,
     provideCodeLenses(doc) {
       const docKind = getDocKind(doc);
       if (!docKind) return [];
@@ -1194,7 +1204,32 @@ function registerHdlLanguageFeatures(context, index, options = {}) {
       index.ensureProjectIndexed(doc.uri.fsPath);
       const syms = index.getFileSymbols(doc.uri.fsPath);
       const lenses = [];
+      const showSignalTrace = (docKind === 'sv' || docKind === 'vhdl')
+        && cfg.get('showSignalTraceCodeLens', true) !== false;
+      const seenSignalLens = new Set();
+
       for (const s of syms) {
+        if (showSignalTrace && (s.kind === 'port' || s.kind === 'signal')) {
+          const sigKey = `${s.line}:${s.name.toLowerCase()}`;
+          if (seenSignalLens.has(sigKey)) continue;
+          seenSignalLens.add(sigKey);
+          const sigRange = new vscode.Range(s.line, 0, s.line, 0);
+          const counts = signalTraceManager
+            ? signalTraceManager.getCachedSignalCounts(doc.uri.fsPath, s.container || '', s.name)
+            : null;
+          const title = counts
+            ? `$(git-compare) ${counts.writerCount} writer${counts.writerCount === 1 ? '' : 's'} · ${counts.readerCount} reader${counts.readerCount === 1 ? '' : 's'}`
+            : '$(search) Trace Readers/Writers';
+          lenses.push(new vscode.CodeLens(sigRange, {
+            title,
+            tooltip: counts
+              ? `Trace all writers & readers of '${s.name}' (cached: ${counts.writerCount} direct writer(s), ${counts.readerCount} direct reader(s))`
+              : `Elaborate with ${docKind === 'vhdl' ? 'GHDL' : 'Yosys'} and trace all writers & readers of '${s.name}'`,
+            command: 'rtlStudio.traceSignal',
+            arguments: [doc.uri, s.container || '', s.name, s.line]
+          }));
+          continue;
+        }
         if (s.kind !== 'module' && s.kind !== 'entity' && s.kind !== 'interface') continue;
         const range = new vscode.Range(s.line, 0, s.line, 0);
         if (s.isDslx) {

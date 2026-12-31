@@ -282,10 +282,10 @@ test('numberHover parses DSLX typed numeric literals', () => {
   assert.equal(bin.width, 12);
 });
 
-test('package.json and DSLX grammar/config files are valid for v0.12.8', () => {
+test('package.json and DSLX grammar/config files are valid for v0.12.9', () => {
   const root = path.join(__dirname, '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '0.12.8');
+  assert.equal(pkg.version, '0.12.9');
   assert.ok(pkg.contributes.languages.some(l => l.id === 'dslx' && l.extensions.includes('.x')));
   assert.ok(pkg.contributes.grammars.some(g => g.language === 'dslx'));
   assert.ok(pkg.contributes.commands.some(c => c.command === 'rtlStudio.xlsFullFlow'));
