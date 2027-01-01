@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0 — AXI4-Lite CSR Register Generator (CSV Maps, `csv.js` & SV/Verilog/VHDL Output)
+- **AXI4-Lite CSR Register Generator (`src/csrGenerator.js`):**
+  - Added a zero-dependency Register Assistant-compatible AXI4-Lite CSR generator driven directly from CSV register map files (`*_blocks.csv` + `*_registers.csv`, with automatic sibling CSV discovery) and an optional `csv.js` column & access-mode mapping script (**auto-created if missing**).
+  - Supports intrinsic DRC validation (duplicate register names/offsets, unaligned byte addresses, out-of-range/overlapping field bit slices, invalid access modes, and reset values exceeding field width) with detailed warnings/errors logged to **Output → RTL Studio**.
+  - Emits self-contained, synthesizable AXI4-Lite slave RTL modules (`<block>.sv`, `<block>.v`, or `<block>.vhd`) supporting **SystemVerilog**, **Verilog-2005**, and **VHDL** output selectable from Global Settings, with SW access modes (`ro`, `rw`, `wo`, `rw1c`, `rw1s`, `rc`, `rs`, `w1c`, `w1s`) and HW access modes (`ro`, `wo`, `rw`), `WSTRB` byte enables, configurable reset polarity/type, RA vs. compact field port naming, and `SLVERR`/`OKAY` unmapped address responses. Verified clean under strict `verilator --lint-only -Wall` and `yosys` elaboration.
+- **Commands, Context Menus, Tasks Sidebar & Global Settings (`package.json`, `src/extension.js`, `src/sidebarViews.js`, `src/projectManager.js`):**
+  - Added **RTLStudio: Generate AXI4-Lite Registers from CSR CSV** (`rtlStudio.generateAxiLiteCsr`) and **RTLStudio: Create Default CSR csv.js Mapping** (`rtlStudio.createCsrCsvJs`) in the Command Palette, `.csv` Explorer & Editor right-click menus, and the **Tasks** sidebar view.
+  - Added 6 Global Settings (`scope: "application"`, mirrored in `rtlStudio.exportSettings`): `rtlStudio.csrOutputLanguage` (`"systemverilog"` | `"verilog"` | `"vhdl"`), `rtlStudio.csrResetPolarity` (`"activeLow"` | `"activeHigh"`), `rtlStudio.csrResetType` (`"sync"` | `"async"`), `rtlStudio.csrEnableWstrb` (`true`), `rtlStudio.csrFieldNaming` (`"ra"` | `"compact"`), and `rtlStudio.csrUnmappedResponse` (`"slverr"` | `"okay"`).
+- **Tests:** Added `test/csrGenerator.test.js` (8 tests) and Tick2Trade sample fixtures (`test/fixtures/csr/t2t_csr_blocks.csv`, `test/fixtures/csr/t2t_csr_registers.csv`) covering sibling CSV discovery, 35-register / 64-field parsing with 0 DRC errors, `csv.js` auto-creation & custom aliases, DRC error detection, all configuration permutations, live `verilator --lint-only -Wall` & `yosys` elaboration on generated `.sv`/`.v` RTL, and manifest verification.
+
 ## 0.12.9 — Signal Readers & Writers Tracing (Yosys, GHDL, Mixed-Language Boundaries & CodeLens)
 - **Yosys & GHDL Signal Tracer (`src/signalTracer.js`):**
   - Added bit-accurate netlist driver (writer) and load (reader) tracing using **Yosys** (`read_slang` → `-m slang` → `read_verilog`, with automatic black-box/VHDL stubs) for SystemVerilog/Verilog and **GHDL** (`yosys -m ghdl`, with standalone `ghdl --synth --out=verilog` + Yosys fallback and source line back-annotation via `HdlSourceIndex` and `scanSourceReadersWriters`) for VHDL.

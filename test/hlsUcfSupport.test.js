@@ -234,10 +234,10 @@ test('HdlProjectIndex and HdlDiagnosticsManager route .ucf and Vivado HLS cleanl
   }
 });
 
-test('package.json, grammars, and language-configuration-ucf.json are valid for v0.12.9', () => {
+test('package.json, grammars, and language-configuration-ucf.json are valid for v0.13.0', () => {
   const root = path.resolve(__dirname, '..');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '0.12.9');
+  assert.equal(pkg.version, '0.13.0');
 
   const langIds = new Set(pkg.contributes.languages.map(l => l.id));
   assert.ok(langIds.has('ucf'));

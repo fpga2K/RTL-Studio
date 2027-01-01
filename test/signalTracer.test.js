@@ -430,9 +430,9 @@ test('SignalTraceManager crosses SV -> VHDL and VHDL -> SV boundaries recursivel
   }
 });
 
-test('package.json declares Signal Trace view, commands, menus, and settings for v0.12.9', () => {
+test('package.json declares Signal Trace view, commands, menus, and settings for v0.13.0', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '0.12.9');
+  assert.equal(pkg.version, '0.13.0');
   const views = pkg.contributes.views.rtlStudio || [];
   assert.ok(views.some(v => v.id === 'rtlStudio.signalTraceView'));
 

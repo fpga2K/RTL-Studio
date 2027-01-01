@@ -83,6 +83,11 @@ const {
   findXlsWaveforms
 } = require('./xlsSupport');
 const {
+  generateAxiLiteCsrFromCsv,
+  ensureCsvJsFile,
+  discoverSiblingCsrCsvs
+} = require('./csrGenerator');
+const {
   ProjectsTreeProvider,
   FilesLibrariesTreeProvider,
   WatchersTreeProvider,
@@ -3055,6 +3060,12 @@ function activate(context) {
         xlsAutoOpenWaveform: cfg.get('xlsAutoOpenWaveform'),
         dslxStdlibPath: cfg.get('dslxStdlibPath'),
         dslxLsPath: cfg.get('dslxLsPath'),
+        csrOutputLanguage: cfg.get('csrOutputLanguage'),
+        csrResetPolarity: cfg.get('csrResetPolarity'),
+        csrResetType: cfg.get('csrResetType'),
+        csrEnableWstrb: cfg.get('csrEnableWstrb'),
+        csrFieldNaming: cfg.get('csrFieldNaming'),
+        csrUnmappedResponse: cfg.get('csrUnmappedResponse'),
         enableLinting: cfg.get('enableLinting'),
         lintOnOpen: cfg.get('lintOnOpen'),
         showCodeLenses: cfg.get('showCodeLenses'),
@@ -3244,6 +3255,120 @@ function activate(context) {
         return;
       }
       await openDslxGeneratedSchematic(filePath, topModule);
+    }),
+    vscode.commands.registerCommand('rtlStudio.generateAxiLiteCsr', async (uri, selectedUris) => {
+      let csvPaths = [];
+      if (Array.isArray(selectedUris) && selectedUris.length > 0) {
+        csvPaths = selectedUris
+          .map(u => (u && u.fsPath) ? u.fsPath : (typeof u === 'string' ? u : ''))
+          .filter(p => p && /\.csv$/i.test(p) && fs.existsSync(p));
+      }
+      if (csvPaths.length === 0 && uri) {
+        const single = (uri && uri.fsPath) ? uri.fsPath : (typeof uri === 'string' ? uri : '');
+        if (single && /\.csv$/i.test(single) && fs.existsSync(single)) {
+          csvPaths = discoverSiblingCsrCsvs(single);
+        }
+      }
+      if (csvPaths.length === 0 && vscode.window.activeTextEditor) {
+        const activePath = vscode.window.activeTextEditor.document.uri.fsPath;
+        if (activePath && /\.csv$/i.test(activePath) && fs.existsSync(activePath)) {
+          csvPaths = discoverSiblingCsrCsvs(activePath);
+        }
+      }
+      if (csvPaths.length === 0) {
+        const picked = await vscode.window.showOpenDialog({
+          canSelectFiles: true,
+          canSelectFolders: false,
+          canSelectMany: true,
+          filters: { 'CSR CSV Files': ['csv'] },
+          openLabel: 'Select CSR CSV File(s) (Blocks + Registers)'
+        });
+        if (!picked || picked.length === 0) return;
+        csvPaths = picked.length === 1
+          ? discoverSiblingCsrCsvs(picked[0].fsPath)
+          : picked.map(u => u.fsPath);
+      }
+
+      const cfg = vscode.workspace.getConfiguration('rtlStudio');
+      const csrOptions = {
+        language: cfg.get('csrOutputLanguage', 'systemverilog') || 'systemverilog',
+        resetPolarity: cfg.get('csrResetPolarity', 'activeLow') || 'activeLow',
+        resetType: cfg.get('csrResetType', 'sync') || 'sync',
+        enableWstrb: cfg.get('csrEnableWstrb', true) !== false,
+        fieldNaming: cfg.get('csrFieldNaming', 'ra') || 'ra',
+        unmappedResponse: cfg.get('csrUnmappedResponse', 'slverr') || 'slverr',
+        autoCreateCsvJs: true
+      };
+
+      setStatusBusy(`Generating AXI4-Lite CSR (${csrOptions.language})…`);
+      try {
+        const res = generateAxiLiteCsrFromCsv(csvPaths, csrOptions);
+        if (res.csvJsCreated && res.csvJsPath) {
+          logger.info(`Created default Register Assistant mapping script: ${res.csvJsPath}`);
+        }
+        for (const w of res.warnings || []) {
+          logger.warn(`CSR DRC warning: ${w}`);
+        }
+        if (!res.ok) {
+          for (const e of res.errors || []) {
+            logger.error(`CSR DRC error: ${e}`);
+          }
+          const choice = await vscode.window.showErrorMessage(
+            `AXI4-Lite CSR generation failed (${res.errors.length} error${res.errors.length === 1 ? '' : 's'}): ${res.errors[0] || 'Unknown error'}`,
+            'Show Output'
+          );
+          if (choice === 'Show Output') logger.show(true);
+          return;
+        }
+
+        const names = res.generatedFiles.map(f => path.basename(f.filePath)).join(', ');
+        const totalRegs = res.generatedFiles.reduce((s, f) => s + f.registerCount, 0);
+        logger.info(`Generated AXI4-Lite CSR (${csrOptions.language}): ${names} (${totalRegs} registers)`);
+        for (const gf of res.generatedFiles) {
+          hdlIndex.indexFileFromDisk(gf.filePath);
+        }
+        hierarchyProvider.refresh();
+
+        if (res.generatedFiles.length > 0) {
+          const firstFile = res.generatedFiles[0].filePath;
+          const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(firstFile));
+          await vscode.window.showTextDocument(doc, { preview: false });
+        }
+        vscode.window.showInformationMessage(
+          `Generated AXI4-Lite CSR: ${names} (${totalRegs} registers, ${csrOptions.language})${res.csvJsCreated ? ' · created csv.js' : ''}`
+        );
+      } finally {
+        setStatusReady(hdlIndex);
+      }
+    }),
+    vscode.commands.registerCommand('rtlStudio.createCsrCsvJs', async (uri) => {
+      let targetDir = '';
+      if (uri && uri.fsPath) {
+        targetDir = fs.existsSync(uri.fsPath) && fs.statSync(uri.fsPath).isDirectory()
+          ? uri.fsPath
+          : path.dirname(uri.fsPath);
+      } else if (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri.scheme === 'file') {
+        targetDir = path.dirname(vscode.window.activeTextEditor.document.uri.fsPath);
+      } else if (primaryRoot) {
+        targetDir = primaryRoot;
+      } else {
+        const picked = await vscode.window.showOpenDialog({
+          canSelectFiles: false,
+          canSelectFolders: true,
+          canSelectMany: false,
+          openLabel: 'Select Folder for csv.js'
+        });
+        if (!picked || !picked[0]) return;
+        targetDir = picked[0].fsPath;
+      }
+      const ensured = ensureCsvJsFile(targetDir);
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(ensured.path));
+      await vscode.window.showTextDocument(doc, { preview: false });
+      vscode.window.showInformationMessage(
+        ensured.created
+          ? `Created CSR mapping script: ${ensured.path}`
+          : `Opened existing CSR mapping script: ${ensured.path}`
+      );
     }),
     vscode.commands.registerCommand('rtlStudio.checkForUpdates', async () => {
       await checkForUpdates(context, { logger, force: true });
@@ -3568,7 +3693,7 @@ function activate(context) {
 
   // --- v0.10.0 Track 2: Built-In Read-Only MCP Server (127.0.0.1) ---
   const buildMcpRouter = () => new McpRouter({
-    serverVersion: '0.12.9',
+    serverVersion: '0.13.0',
     workspaceRoots: [primaryRoot, ...projectManager.getResolvedSourceFolders().map(sf => sf.absPath)].filter(Boolean),
     handlers: {
       rtl_list_projects: async () => ({

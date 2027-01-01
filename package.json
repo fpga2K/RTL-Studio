@@ -2,7 +2,7 @@
   "name": "rtl-studio",
   "displayName": "RTLStudio",
   "description": "VHDL-2019, Verilog-2005, SystemVerilog-2023, PipelineC, Pypeline, Google XLS (DSLX), Vivado/Vitis HLS, TCL, XDC, and UCF syntax highlighting, code navigation, real-time linting, design hierarchy, synthesis/simulation flows, and interactive RTL/testbench diagrams.",
-  "version": "0.12.9",
+  "version": "0.13.0",
   "publisher": "2siliconai",
   "repository": {
     "type": "git",
@@ -55,6 +55,8 @@
     "onCommand:rtlStudio.xlsSimulateWaveform",
     "onCommand:rtlStudio.xlsOpenSchematic",
     "onCommand:rtlStudio.installXls",
+    "onCommand:rtlStudio.generateAxiLiteCsr",
+    "onCommand:rtlStudio.createCsrCsvJs",
     "onLanguage:tcl",
     "onLanguage:xdc",
     "onLanguage:ucf",
@@ -609,6 +611,16 @@
         "command": "rtlStudio.installXls",
         "title": "RTLStudio: Install Google XLS (DSLX)",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "rtlStudio.generateAxiLiteCsr",
+        "title": "RTLStudio: Generate AXI4-Lite Registers from CSR CSV",
+        "icon": "$(symbol-struct)"
+      },
+      {
+        "command": "rtlStudio.createCsrCsvJs",
+        "title": "RTLStudio: Create CSR csv.js Mapping Template",
+        "icon": "$(new-file)"
       }
     ],
     "menus": {
@@ -672,6 +684,18 @@
           "command": "rtlStudio.xlsOpenSchematic",
           "when": "resourceLangId == dslx || resourceExtname == .x",
           "group": "rtlStudio@24"
+        },
+        {
+          "command": "rtlStudio.generateAxiLiteCsr",
+          "when": "resourceExtname == .csv",
+          "group": "rtlStudio@30"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "rtlStudio.generateAxiLiteCsr",
+          "when": "resourceExtname == .csv",
+          "group": "rtlStudio@30"
         }
       ],
       "editor/title": [
@@ -1316,6 +1340,84 @@
           "default": "",
           "scope": "application",
           "description": "Additional CLI arguments passed to Google XLS interpreter_main during DSLX test runs."
+        },
+        "rtlStudio.csrOutputLanguage": {
+          "type": "string",
+          "enum": [
+            "systemverilog",
+            "verilog",
+            "vhdl"
+          ],
+          "default": "systemverilog",
+          "enumDescriptions": [
+            "Generate synthesizable SystemVerilog (.sv) AXI4-Lite CSR slave module",
+            "Generate synthesizable Verilog-2005 (.v) AXI4-Lite CSR slave module",
+            "Generate synthesizable VHDL (.vhd) AXI4-Lite CSR slave module"
+          ],
+          "scope": "application",
+          "description": "Output HDL language for generated AXI4-Lite CSR register blocks."
+        },
+        "rtlStudio.csrResetPolarity": {
+          "type": "string",
+          "enum": [
+            "activeLow",
+            "activeHigh"
+          ],
+          "default": "activeLow",
+          "enumDescriptions": [
+            "Active-low AXI reset (aresetn)",
+            "Active-high AXI reset (areset)"
+          ],
+          "scope": "application",
+          "description": "Reset polarity for generated AXI4-Lite CSR register blocks."
+        },
+        "rtlStudio.csrResetType": {
+          "type": "string",
+          "enum": [
+            "sync",
+            "async"
+          ],
+          "default": "sync",
+          "enumDescriptions": [
+            "Synchronous reset sampled on rising edge of aclk",
+            "Asynchronous reset asserted immediately on reset edge"
+          ],
+          "scope": "application",
+          "description": "Reset type (synchronous or asynchronous) for generated AXI4-Lite CSR register blocks."
+        },
+        "rtlStudio.csrEnableWstrb": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Respect AXI4-Lite byte write strobes (s_axi_wstrb) when updating CSR register fields."
+        },
+        "rtlStudio.csrFieldNaming": {
+          "type": "string",
+          "enum": [
+            "ra",
+            "compact"
+          ],
+          "default": "ra",
+          "enumDescriptions": [
+            "Register Assistant convention (<field>_<inst>, <field>_<inst>_ip, <field>_<inst>_we)",
+            "Compact port names (<field>, <field>_in, <field>_we; disambiguated with _<inst> on collisions)"
+          ],
+          "scope": "application",
+          "description": "Hardware port naming convention for generated AXI4-Lite CSR register blocks."
+        },
+        "rtlStudio.csrUnmappedResponse": {
+          "type": "string",
+          "enum": [
+            "slverr",
+            "okay"
+          ],
+          "default": "slverr",
+          "enumDescriptions": [
+            "Return AXI SLVERR (2'b10) on reads/writes to unmapped register addresses",
+            "Return AXI OKAY (2'b00) on reads/writes to unmapped register addresses"
+          ],
+          "scope": "application",
+          "description": "AXI4-Lite BRESP/RRESP response for unmapped CSR addresses."
         }
       }
     },
@@ -1360,7 +1462,10 @@
     "ise",
     "vivado",
     "vivado-hls",
-    "vitis-hls"
+    "vitis-hls",
+    "axi4-lite",
+    "csr",
+    "registers"
   ],
   "extensionDependencies": [
     "lramseyer.vaporview"

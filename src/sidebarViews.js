@@ -234,6 +234,7 @@ class TasksTreeProvider {
       { label: 'DSLX: Synthesize to Verilog/SV (XLS)', cmd: 'rtlStudio.xlsSynthesize', icon: 'tools' },
       { label: 'DSLX: Simulate + Waveform (XLS)', cmd: 'rtlStudio.xlsSimulateWaveform', icon: 'pulse' },
       { label: 'DSLX: Open Generated Schematic (XLS)', cmd: 'rtlStudio.xlsOpenSchematic', icon: 'circuit-board' },
+      { label: 'Generate AXI4-Lite Registers (CSR CSV)', cmd: 'rtlStudio.generateAxiLiteCsr', icon: 'symbol-struct' },
       { label: 'Clean Simulation Results (wipe sim/work)', cmd: 'rtlStudio.cleanSimResults', icon: 'trash' },
       { label: 'Show RTL Studio Output Log', cmd: 'rtlStudio.showOutput', icon: 'output' },
       { label: 'Import filelist.f into Libraries', cmd: 'rtlStudio.importFilelist', icon: 'cloud-download' },
@@ -488,6 +489,8 @@ const GLOBAL_TOOL_KEYS = new Set([
   'xlsFlopInputs', 'xlsFlopOutputs', 'xlsEnableResourceSharing',
   'xlsCompareMode', 'xlsSimCycles', 'xlsAutoOpenWaveform',
   'dslxStdlibPath', 'dslxLsPath',
+  'csrOutputLanguage', 'csrResetPolarity', 'csrResetType',
+  'csrEnableWstrb', 'csrFieldNaming', 'csrUnmappedResponse',
   'enableLinting', 'lintOnOpen', 'showCodeLenses', 'hideClkRstByDefault',
   ...TOOL_ARG_KEYS
 ]);
