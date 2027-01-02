@@ -1381,9 +1381,9 @@ function emitVhdl(block, rawOptions = {}) {
   lines.push(`end entity ${blockName};`);
   lines.push('');
   lines.push(`architecture rtl of ${blockName} is`);
-  lines.push('  -- Register Address Offsets');
+  lines.push('  -- Register Address Offsets (locally static width for VHDL case statements)');
   for (const ip of instPlans) {
-    lines.push(`  constant ${ip.addrConstName.padEnd(32)} : std_logic_vector(ADDR_WIDTH-1 downto 0) := ${formatVhdlLiteral(ip.address, addrWidth)}; -- ${ip.register.name}`);
+    lines.push(`  constant ${ip.addrConstName.padEnd(32)} : std_logic_vector(${addrWidth - 1} downto 0) := ${formatVhdlLiteral(ip.address, addrWidth)}; -- ${ip.register.name}`);
   }
   lines.push('');
 
@@ -1415,12 +1415,12 @@ function emitVhdl(block, rawOptions = {}) {
   lines.push('  signal arready_s      : std_logic;');
   lines.push('  signal wr_fire        : std_logic;');
   lines.push('  signal wr_addr        : std_logic_vector(ADDR_WIDTH-1 downto 0);');
-  lines.push('  signal wr_addr_aligned: std_logic_vector(ADDR_WIDTH-1 downto 0);');
+  lines.push(`  signal wr_addr_aligned: std_logic_vector(${addrWidth - 1} downto 0);`);
   lines.push('  signal wr_data        : std_logic_vector(DATA_WIDTH-1 downto 0);');
   lines.push('  signal wr_strb        : std_logic_vector((DATA_WIDTH/8)-1 downto 0);');
   lines.push('  signal wr_addr_valid  : std_logic;');
   lines.push('  signal rd_fire        : std_logic;');
-  lines.push('  signal rd_addr_aligned: std_logic_vector(ADDR_WIDTH-1 downto 0);');
+  lines.push(`  signal rd_addr_aligned: std_logic_vector(${addrWidth - 1} downto 0);`);
   lines.push('  signal rd_mux_data    : std_logic_vector(DATA_WIDTH-1 downto 0);');
   lines.push('  signal rd_addr_valid  : std_logic;');
   lines.push('');
@@ -1449,11 +1449,11 @@ function emitVhdl(block, rawOptions = {}) {
   lines.push('');
   lines.push("  wr_fire         <= '1' when (bvalid_q = '0' and (aw_captured = '1' or s_axi_awvalid = '1') and (w_captured = '1' or s_axi_wvalid = '1')) else '0';");
   lines.push("  wr_addr         <= aw_addr_q when aw_captured = '1' else s_axi_awaddr;");
-  lines.push('  wr_addr_aligned <= wr_addr(ADDR_WIDTH-1 downto 2) & "00";');
+  lines.push(`  wr_addr_aligned <= wr_addr(${addrWidth - 1} downto 2) & "00";`);
   lines.push("  wr_data         <= w_data_q  when w_captured  = '1' else s_axi_wdata;");
   lines.push("  wr_strb         <= w_strb_q  when w_captured  = '1' else s_axi_wstrb;");
   lines.push("  rd_fire         <= '1' when (s_axi_arvalid = '1' and arready_s = '1') else '0';");
-  lines.push('  rd_addr_aligned <= s_axi_araddr(ADDR_WIDTH-1 downto 2) & "00";');
+  lines.push(`  rd_addr_aligned <= s_axi_araddr(${addrWidth - 1} downto 2) & "00";`);
   lines.push('');
 
   // Write Address Decode
