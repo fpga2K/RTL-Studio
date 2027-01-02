@@ -3066,6 +3066,9 @@ function activate(context) {
         csrEnableWstrb: cfg.get('csrEnableWstrb'),
         csrFieldNaming: cfg.get('csrFieldNaming'),
         csrUnmappedResponse: cfg.get('csrUnmappedResponse'),
+        csrGenerateSystemRdl: cfg.get('csrGenerateSystemRdl'),
+        csrGenerateCocotb: cfg.get('csrGenerateCocotb'),
+        csrGenerateCHeader: cfg.get('csrGenerateCHeader'),
         enableLinting: cfg.get('enableLinting'),
         lintOnOpen: cfg.get('lintOnOpen'),
         showCodeLenses: cfg.get('showCodeLenses'),
@@ -3297,6 +3300,9 @@ function activate(context) {
         enableWstrb: cfg.get('csrEnableWstrb', true) !== false,
         fieldNaming: cfg.get('csrFieldNaming', 'ra') || 'ra',
         unmappedResponse: cfg.get('csrUnmappedResponse', 'slverr') || 'slverr',
+        generateSystemRdl: Boolean(cfg.get('csrGenerateSystemRdl', false)),
+        generateCocotb: Boolean(cfg.get('csrGenerateCocotb', false)),
+        generateCHeader: Boolean(cfg.get('csrGenerateCHeader', false)),
         autoCreateCsvJs: true
       };
 
@@ -3322,10 +3328,14 @@ function activate(context) {
         }
 
         const names = res.generatedFiles.map(f => path.basename(f.filePath)).join(', ');
-        const totalRegs = res.generatedFiles.reduce((s, f) => s + f.registerCount, 0);
+        const totalRegs = (res.model && Array.isArray(res.model.blocks))
+          ? res.model.blocks.reduce((s, b) => s + b.instances.length, 0)
+          : res.generatedFiles.filter(f => f.kind === 'rtl').reduce((s, f) => s + f.registerCount, 0);
         logger.info(`Generated AXI4-Lite CSR (${csrOptions.language}): ${names} (${totalRegs} registers)`);
         for (const gf of res.generatedFiles) {
-          hdlIndex.indexFileFromDisk(gf.filePath);
+          if (gf.kind === 'rtl' || /\.(sv|v|vhd|vhdl)$/i.test(gf.filePath)) {
+            hdlIndex.indexFileFromDisk(gf.filePath);
+          }
         }
         hierarchyProvider.refresh();
 
@@ -3693,7 +3703,7 @@ function activate(context) {
 
   // --- v0.10.0 Track 2: Built-In Read-Only MCP Server (127.0.0.1) ---
   const buildMcpRouter = () => new McpRouter({
-    serverVersion: '0.13.0',
+    serverVersion: '0.13.1',
     workspaceRoots: [primaryRoot, ...projectManager.getResolvedSourceFolders().map(sf => sf.absPath)].filter(Boolean),
     handlers: {
       rtl_list_projects: async () => ({

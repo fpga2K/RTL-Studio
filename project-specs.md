@@ -1,6 +1,6 @@
 # RTLStudio — Project Overview & Detailed Design Specification
 
-> **Purpose:** Self-contained engineering handoff and architecture specification for any AI agent or developer taking over work on **RTLStudio**. Reading this document provides everything needed to understand the project from its initial release (`0.1.0`) to the current state (`0.13.0`), locate all files, understand dependencies and dataflows, run tests, avoid known pitfalls, and ship new releases.
+> **Purpose:** Self-contained engineering handoff and architecture specification for any AI agent or developer taking over work on **RTLStudio**. Reading this document provides everything needed to understand the project from its initial release (`0.1.0`) to the current state (`0.13.1`), locate all files, understand dependencies and dataflows, run tests, avoid known pitfalls, and ship new releases.
 
 ---
 
@@ -15,7 +15,7 @@
 | **Git Remote** | `https://github.com/fpga2K/RTL-Studio.git` (branch: `main`) |
 | **License** | MIT |
 | **VS Code Engine** | `^1.80.0` |
-| **Current Version** | `0.13.0` |
+| **Current Version** | `0.13.1` |
 | **Runtime npm Dependencies** | **Zero** (no `dependencies` or `node_modules`; pure Node.js built-ins + `vscode` API) |
 | **Extension Dependency** | `lramseyer.vaporview` (for `.fst`, `.vcd`, `.ghw` waveform viewing) |
 
@@ -34,7 +34,7 @@ RTLStudio is a VS Code HDL IDE extension with interactive block diagrams and FSM
 
 ---
 
-## 2. Release Evolution (`0.1.0` to `0.13.0`)
+## 2. Release Evolution (`0.1.0` to `0.13.1`)
 
 - **v0.1.0 — Initial Release:** Yosys `read_slang` RTL schematic viewer with bidirectional source-code cross-probing.
 - **v0.2.0 — Landscape Flow & IEEE Symbols:** Graphviz `dot` (`rankdir=LR`) layout, IEEE gate symbols (`AND`, `OR`, `XOR`/`XNOR`, `NOT`, `BUF`, `MUX`, `DFF`, ALU/comparators), Yosys-style port flags, **Hide clk/rst** toggle.
@@ -400,9 +400,9 @@ node generate-fixtures.js  # refresh fixtures from real Yosys/slang/GHDL elabora
 18. **Signal Readers & Writers Tracing (`v0.12.9`):**
    - Added `src/signalTracer.js` (pure Node.js, zero `vscode` dependency): elaborates SV/Verilog via Yosys (`read_slang`/`-m slang`/`read_verilog`) and VHDL via GHDL (`yosys -m ghdl` + `ghdl --synth --out=verilog` fallback with source back-annotation), builds bit-accurate writer/reader graphs, crosses mixed-language `SV/Verilog ↔ VHDL` boundaries recursively both downward (`stubOriginMap` + `HdlProjectIndex`) and upward (`findParentConnectedSignal`), and maintains an LRU netlist cache (`SignalTraceManager`) for synchronous CodeLens counts.
    - Added `src/signalTraceView.js` (`SignalTraceTreeProvider` for `rtlStudio.signalTraceView`) and wired live CodeLenses (`src/hdlLanguageFeatures.js`), inline QuickPick/Peek (`editor.action.showReferences`), and scope toggle/refresh/clear commands (`src/extension.js`, `package.json`), covered by `test/signalTracer.test.js`.
-19. **AXI4-Lite CSR Register Generator (`v0.13.0`):**
-   - Added `src/csrGenerator.js` (pure Node.js, zero `vscode` dependency): Register Assistant-compatible `csv.js` auto-creation & safe static parsing, RFC-4180 CSV parsing (`*_blocks.csv` + `*_registers.csv` with sibling auto-discovery), intrinsic DRC validation, and SystemVerilog (`.sv`), Verilog-2005 (`.v`), and VHDL (`.vhd`) AXI4-Lite slave emitters (folding unused upper/prot/low-address bits into `_unused_ok` for zero-warning `verilator --lint-only -Wall` compliance).
-   - Wired `rtlStudio.generateAxiLiteCsr` and `rtlStudio.createCsrCsvJs` into `package.json` (commands, `.csv` context menus, 6 `rtlStudio.csr*` Global Settings), `src/extension.js`, `src/sidebarViews.js` (**Tasks** view + `GLOBAL_TOOL_KEYS`), and `src/projectManager.js`, covered by `test/csrGenerator.test.js` and `test/fixtures/csr/t2t_csr_{blocks,registers}.csv`.
+19. **AXI4-Lite CSR Register Generator (`v0.13.0` / `v0.13.1`):**
+   - Added `src/csrGenerator.js` (pure Node.js, zero `vscode` dependency): Register Assistant-compatible `csv.js` auto-creation & safe static parsing, RFC-4180 CSV parsing (`*_blocks.csv` + `*_registers.csv` with sibling auto-discovery), intrinsic DRC validation, SystemVerilog (`.sv`), Verilog-2005 (`.v`), and VHDL (`.vhd`) AXI4-Lite slave emitters (folding unused upper/prot/low-address bits into `_unused_ok` for zero-warning `verilator --lint-only -Wall` compliance), plus optional **SystemRDL 2.0** (`emitSystemRdl` → `<block>.rdl`), **Python / cocotb** (`emitCocotbPython` → `<block>_csr.py` compatible with `cocotbext-axi` `AxiLiteMaster`), and **C / C++ Header** (`emitCHeader` → `<block>_regs.h` with precomputed masks and `static inline` MMIO accessors).
+   - Wired `rtlStudio.generateAxiLiteCsr` and `rtlStudio.createCsrCsvJs` into `package.json` (commands, `.csv` context menus, 9 `rtlStudio.csr*` Global Settings), `src/extension.js`, `src/sidebarViews.js` (**Tasks** view + `GLOBAL_TOOL_KEYS`), `src/projectManager.js`, and `build_vsix.py` (packaging `docs/`), documented in `docs/CSR_GENERATOR_GUIDE.md` and covered by `test/csrGenerator.test.js` and `test/fixtures/csr/t2t_csr_{blocks,registers}.csv`.
 
 ---
 

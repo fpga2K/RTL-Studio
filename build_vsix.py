@@ -73,7 +73,7 @@ INCLUDE_FILES = [
     ("language-configuration-tcl.json", "extension/language-configuration-tcl.json"),
     ("language-configuration-ucf.json", "extension/language-configuration-ucf.json"),
 ]
-for sub in ("src", "media", "syntaxes", "scripts"):
+for sub in ("src", "media", "syntaxes", "scripts", "docs"):
     sub_dir = ROOT / sub
     if sub_dir.exists():
         for p in sorted(sub_dir.rglob("*")):

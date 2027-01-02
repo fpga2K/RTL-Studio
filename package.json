@@ -2,7 +2,7 @@
   "name": "rtl-studio",
   "displayName": "RTLStudio",
   "description": "VHDL-2019, Verilog-2005, SystemVerilog-2023, PipelineC, Pypeline, Google XLS (DSLX), Vivado/Vitis HLS, TCL, XDC, and UCF syntax highlighting, code navigation, real-time linting, design hierarchy, synthesis/simulation flows, and interactive RTL/testbench diagrams.",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "publisher": "2siliconai",
   "repository": {
     "type": "git",
@@ -1418,6 +1418,24 @@
           ],
           "scope": "application",
           "description": "AXI4-Lite BRESP/RRESP response for unmapped CSR addresses."
+        },
+        "rtlStudio.csrGenerateSystemRdl": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Also emit a SystemRDL 2.0 register map (<block>.rdl) alongside the generated AXI4-Lite RTL."
+        },
+        "rtlStudio.csrGenerateCocotb": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Also emit a Python / cocotb AXI4-Lite register helper module (<block>_csr.py) alongside the generated RTL."
+        },
+        "rtlStudio.csrGenerateCHeader": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Also emit a C / C++ firmware register header (<block>_regs.h) with offsets, masks, and MMIO helpers alongside the generated RTL."
         }
       }
     },
@@ -1465,7 +1483,9 @@
     "vitis-hls",
     "axi4-lite",
     "csr",
-    "registers"
+    "registers",
+    "systemrdl",
+    "cocotb"
   ],
   "extensionDependencies": [
     "lramseyer.vaporview"

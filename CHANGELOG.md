@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.1 — SystemRDL, Python (cocotb) & C Header CSR Outputs + CSR User Guide
+- **SystemRDL 2.0, Python/cocotb & C/C++ Header CSR Emitters (`src/csrGenerator.js`):**
+  - Added **SystemRDL 2.0** (`<block>.rdl`, `emitSystemRdl`) emitting standards-compliant `addrmap` / `reg` / `field` definitions with `sw`/`hw` access properties, `onwrite` (`woclr`/`woset`/`wzc`), `onread` (`rclr`/`rset`), `we;`, reset values, bit slices `[hi:lo]`, `desc` strings, and byte offsets `@ 0x...`.
+  - Added **Python / cocotb** (`<block>_csr.py`, `emitCocotbPython`) emitting `ADDR_*` constants, `FieldSpec` & `RegisterSpec` dataclasses (`extract`/`encode`/`insert`/`pack`/`unpack`), `REGISTERS` map, and an async `<PascalBlock>Csr` / `CsrBlock` driver class compatible with `cocotbext-axi` `AxiLiteMaster` (`read_reg`, `write_reg`, `read_field`, `write_field`, `read_fields`, `write_fields`, `check_reset_values`, and per-register `read_<inst>()`/`write_<inst>(val)` methods).
+  - Added **C / C++ Header** (`<block>_regs.h`, `emitCHeader`) emitting C99/C++11 include guards, `extern "C"`, `ADDR_WIDTH`/`DATA_WIDTH`/`REG_COUNT`, per-register `OFFSET`/`RESET`, per-field `SHIFT`/`WIDTH`/`MASK`/`RESET`/`GET`/`SET` macros (precomputed masks avoiding `1U << 32` UB), and `static inline` volatile MMIO accessors (`<block>_read32`, `<block>_write32`, `<block>_rmw32`).
+- **Global Settings & Extension Wiring (`package.json`, `src/extension.js`, `src/sidebarViews.js`, `src/projectManager.js`, `build_vsix.py`):**
+  - Added 3 Global Settings (`scope: "application"`, mirrored in `rtlStudio.exportSettings`): `rtlStudio.csrGenerateSystemRdl` (`false`), `rtlStudio.csrGenerateCocotb` (`false`), and `rtlStudio.csrGenerateCHeader` (`false`).
+  - Updated `rtlStudio.generateAxiLiteCsr` to emit enabled companion files alongside primary RTL, avoid double-counting registers across companion outputs, and only HDL-index RTL outputs (`.sv`/`.v`/`.vhd`).
+  - Updated `build_vsix.py` to package the `docs/` directory inside the `.vsix`.
+- **CSR User Guide (`docs/CSR_GENERATOR_GUIDE.md`):**
+  - Added a complete Markdown user guide covering workflow, CSV schemas (`*_blocks.csv`, `*_registers.csv`), `csv.js` auto-creation & customization, all 9 `rtlStudio.csr*` Global Settings, all SW (`rw`, `ro`, `wo`, `rw1c`, `rw1s`, `rw0c`, `rc`, `rs`, `none`) and HW (`rw`, `ro`, `wo`, `none`) access modes with RTL flop/port behavior, port naming (`ra` vs `compact`), intrinsic DRC checks, and all 6 output formats with usage examples.
+- **Tests:** Expanded `test/csrGenerator.test.js` with SystemRDL, Python/cocotb (including live `python3` import/field-pack/async-mock execution), C header (including live `cc -fsyntax-only -Wall -Wextra` syntax verification), multi-output generation, `docs/CSR_GENERATOR_GUIDE.md` coverage, and `v0.13.1` manifest checks.
+
 ## 0.13.0 — AXI4-Lite CSR Register Generator (CSV Maps, `csv.js` & SV/Verilog/VHDL Output)
 - **AXI4-Lite CSR Register Generator (`src/csrGenerator.js`):**
   - Added a zero-dependency Register Assistant-compatible AXI4-Lite CSR generator driven directly from CSV register map files (`*_blocks.csv` + `*_registers.csv`, with automatic sibling CSV discovery) and an optional `csv.js` column & access-mode mapping script (**auto-created if missing**).

@@ -13,6 +13,9 @@ const {
   ensureCsvJsFile,
   parseCsrCsvFiles,
   validateCsrModel,
+  emitSystemRdl,
+  emitCocotbPython,
+  emitCHeader,
   generateBlockRtl,
   generateAxiLiteCsrFromCsv,
   discoverSiblingCsrCsvs
@@ -271,9 +274,175 @@ test('generated SystemVerilog and Verilog pass live Verilator --lint-only -Wall 
   }
 });
 
-test('package.json and sidebarViews.js register v0.13.0 AXI4-Lite CSR commands, menus, and settings', () => {
+test('emitSystemRdl emits valid SystemRDL 2.0 addrmap with access modes, onwrite/onread, and we', () => {
+  const model = parseCsrCsvFiles([BLOCKS_CSV, REGS_CSV]);
+  const rdl = emitSystemRdl(model.blocks[0]);
+  assert.match(rdl, /addrmap t2t_csr_block \{/);
+  assert.match(rdl, /default regwidth = 32;/);
+  assert.match(rdl, /default accesswidth = 32;/);
+  assert.match(rdl, /onwrite = woclr;/);
+  assert.match(rdl, /we;/);
+  assert.match(rdl, /\} i_reg_build_id @ 0x0;/);
+
+  const synthBlock = {
+    name: 'mode_test',
+    description: 'All access modes',
+    instances: [{
+      componentName: 'r_modes',
+      instanceName: 'modes',
+      address: 0x04,
+      register: {
+        name: 'r_modes',
+        width: 32,
+        description: 'Mode register',
+        fields: [
+          { name: 'f_rw1s', offset: 0, width: 1, swAccess: 'rw1s', hwAccess: 'ro', resetValue: 0n, description: '' },
+          { name: 'f_rw0c', offset: 1, width: 1, swAccess: 'rw0c', hwAccess: 'ro', resetValue: 1n, description: '' },
+          { name: 'f_rc', offset: 2, width: 1, swAccess: 'rc', hwAccess: 'rw', resetValue: 0n, description: '' },
+          { name: 'f_rs', offset: 3, width: 1, swAccess: 'rs', hwAccess: 'ro', resetValue: 0n, description: '' },
+          { name: 'f_wo', offset: 4, width: 4, swAccess: 'wo', hwAccess: 'ro', resetValue: 0n, description: '' },
+          { name: 'f_na', offset: 8, width: 2, swAccess: 'none', hwAccess: 'none', resetValue: 0n, description: '' }
+        ]
+      }
+    }]
+  };
+  const synthRdl = emitSystemRdl(synthBlock);
+  assert.match(synthRdl, /onwrite = woset;/);
+  assert.match(synthRdl, /onwrite = wzc;/);
+  assert.match(synthRdl, /onread = rclr;/);
+  assert.match(synthRdl, /onread = rset;/);
+  assert.match(synthRdl, /sw = w;/);
+  assert.match(synthRdl, /sw = na;/);
+  assert.match(synthRdl, /hw = na;/);
+});
+
+test('emitCocotbPython generates valid Python 3 module and passes live python3 functional test', (t) => {
+  const tmp = makeTempDir();
+  try {
+    const tmpBlocks = path.join(tmp, 't2t_csr_blocks.csv');
+    const tmpRegs = path.join(tmp, 't2t_csr_registers.csv');
+    fs.copyFileSync(BLOCKS_CSV, tmpBlocks);
+    fs.copyFileSync(REGS_CSV, tmpRegs);
+
+    const res = generateAxiLiteCsrFromCsv([tmpBlocks, tmpRegs], {
+      language: 'systemverilog',
+      generateSystemRdl: true,
+      generateCocotb: true,
+      generateCHeader: true
+    });
+    assert.equal(res.ok, true, `Multi-output errors: ${res.errors.join('; ')}`);
+    assert.equal(res.generatedFiles.length, 4);
+    assert.deepEqual(
+      res.generatedFiles.map(f => f.kind),
+      ['rtl', 'systemrdl', 'cocotb', 'cheader']
+    );
+
+    const pyFile = res.generatedFiles.find(f => f.kind === 'cocotb').filePath;
+    const pyCode = fs.readFileSync(pyFile, 'utf8');
+    assert.match(pyCode, /class T2tCsrBlockCsr:/);
+    assert.match(pyCode, /CsrBlock = T2tCsrBlockCsr/);
+    assert.match(pyCode, /ADDR_I_REG_BUILD_ID = 0x00/);
+
+    if (!hasBinary('python3')) {
+      t.skip('python3 not found on PATH');
+      return;
+    }
+
+    const harness = [
+      'import asyncio, sys',
+      `sys.path.insert(0, ${JSON.stringify(tmp)})`,
+      'import t2t_csr_block_csr as m',
+      'assert m.BLOCK_NAME == "t2t_csr_block"',
+      'assert m.REG_COUNT == 35',
+      'assert m.ADDR_WIDTH == 8',
+      'assert "i_reg_build_id" in m.REGISTERS',
+      'class MockAxiLiteMaster:',
+      '    def __init__(self):',
+      '        self.mem = {spec.address: spec.reset for spec in m.REGISTERS.values()}',
+      '    async def read_dword(self, addr):',
+      '        return self.mem.get(addr, 0)',
+      '    async def write_dword(self, addr, val):',
+      '        self.mem[addr] = val & 0xFFFFFFFF',
+      'async def run():',
+      '    axil = MockAxiLiteMaster()',
+      '    csr = m.CsrBlock(axil, base_addr=0)',
+      '    mismatches = await csr.check_reset_values()',
+      '    assert mismatches == {}, f"Unexpected reset mismatches: {mismatches}"',
+      '    first_reg = next(iter(m.REGISTERS.values()))',
+      '    val = await csr.read_reg(first_reg.instance_name)',
+      '    assert val == first_reg.reset',
+      '    first_field = next(iter(first_reg.fields.values()))',
+      '    await csr.write_field(first_reg.instance_name, first_field.name, 1)',
+      '    got = await csr.read_field(first_reg.instance_name, first_field.name)',
+      '    assert got == 1',
+      'asyncio.run(run())'
+    ].join('\n');
+    execFileSync('python3', ['-c', harness], { stdio: 'pipe' });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('emitCHeader generates warning-free C99 header verified with live cc -fsyntax-only', (t) => {
+  const tmp = makeTempDir();
+  try {
+    const model = parseCsrCsvFiles([BLOCKS_CSV, REGS_CSV]);
+    const header = emitCHeader(model.blocks[0]);
+    assert.match(header, /#ifndef T2T_CSR_BLOCK_REGS_H/);
+    assert.match(header, /#define T2T_CSR_BLOCK_REG_COUNT\s+\(35U\)/);
+    assert.match(header, /#define T2T_CSR_BLOCK_I_REG_BUILD_ID_OFFSET\s+\(0x00U\)/);
+    assert.match(header, /static inline uint32_t t2t_csr_block_read32/);
+    assert.match(header, /static inline void t2t_csr_block_write32/);
+    assert.match(header, /static inline void t2t_csr_block_rmw32/);
+    assert.doesNotMatch(header, /1U\s*<<\s*32/);
+
+    const hFile = path.join(tmp, 't2t_csr_block_regs.h');
+    fs.writeFileSync(hFile, header, 'utf8');
+    const cFile = path.join(tmp, 'check_regs.c');
+    fs.writeFileSync(cFile, [
+      '#include "t2t_csr_block_regs.h"',
+      'uint32_t check_macros(uint32_t raw) {',
+      '  uint32_t v = T2T_CSR_BLOCK_I_REG_BUILD_ID_OFFSET + T2T_CSR_BLOCK_REG_COUNT;',
+      '  return v ^ raw;',
+      '}'
+    ].join('\n'), 'utf8');
+
+    if (!hasBinary('cc')) {
+      t.skip('cc compiler not found on PATH');
+      return;
+    }
+    execFileSync('cc', ['-std=c99', '-fsyntax-only', '-Wall', '-Wextra', '-Werror', cFile], {
+      stdio: 'pipe'
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('docs/CSR_GENERATOR_GUIDE.md documents all 9 CSR settings, access modes, and 6 outputs', () => {
+  const guidePath = path.join(REPO_ROOT, 'docs', 'CSR_GENERATOR_GUIDE.md');
+  assert.ok(fs.existsSync(guidePath), 'Missing docs/CSR_GENERATOR_GUIDE.md');
+  const doc = fs.readFileSync(guidePath, 'utf8');
+  for (const token of [
+    'rtlStudio.csrOutputLanguage',
+    'rtlStudio.csrResetPolarity',
+    'rtlStudio.csrResetType',
+    'rtlStudio.csrEnableWstrb',
+    'rtlStudio.csrFieldNaming',
+    'rtlStudio.csrUnmappedResponse',
+    'rtlStudio.csrGenerateSystemRdl',
+    'rtlStudio.csrGenerateCocotb',
+    'rtlStudio.csrGenerateCHeader',
+    'rw1c', 'rw1s', 'rw0c', 'rc', 'rs',
+    'SystemRDL', 'cocotb', 'C / C++ Header'
+  ]) {
+    assert.ok(doc.includes(token), `docs/CSR_GENERATOR_GUIDE.md missing '${token}'`);
+  }
+});
+
+test('package.json and sidebarViews.js register v0.13.1 AXI4-Lite CSR commands, menus, and settings', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '0.13.0');
+  assert.equal(pkg.version, '0.13.1');
 
   const cmdIds = new Set(pkg.contributes.commands.map(c => c.command));
   assert.ok(cmdIds.has('rtlStudio.generateAxiLiteCsr'));
@@ -289,7 +458,10 @@ test('package.json and sidebarViews.js register v0.13.0 AXI4-Lite CSR commands, 
     'rtlStudio.csrResetType',
     'rtlStudio.csrEnableWstrb',
     'rtlStudio.csrFieldNaming',
-    'rtlStudio.csrUnmappedResponse'
+    'rtlStudio.csrUnmappedResponse',
+    'rtlStudio.csrGenerateSystemRdl',
+    'rtlStudio.csrGenerateCocotb',
+    'rtlStudio.csrGenerateCHeader'
   ]) {
     assert.ok(props[key], `Missing setting ${key}`);
     assert.equal(props[key].scope, 'application');
@@ -308,4 +480,7 @@ test('package.json and sidebarViews.js register v0.13.0 AXI4-Lite CSR commands, 
   const sidebarSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'sidebarViews.js'), 'utf8');
   assert.match(sidebarSrc, /rtlStudio\.generateAxiLiteCsr/);
   assert.match(sidebarSrc, /'csrOutputLanguage'/);
+  assert.match(sidebarSrc, /'csrGenerateSystemRdl'/);
+  assert.match(sidebarSrc, /'csrGenerateCocotb'/);
+  assert.match(sidebarSrc, /'csrGenerateCHeader'/);
 });

@@ -491,6 +491,7 @@ const GLOBAL_TOOL_KEYS = new Set([
   'dslxStdlibPath', 'dslxLsPath',
   'csrOutputLanguage', 'csrResetPolarity', 'csrResetType',
   'csrEnableWstrb', 'csrFieldNaming', 'csrUnmappedResponse',
+  'csrGenerateSystemRdl', 'csrGenerateCocotb', 'csrGenerateCHeader',
   'enableLinting', 'lintOnOpen', 'showCodeLenses', 'hideClkRstByDefault',
   ...TOOL_ARG_KEYS
 ]);
