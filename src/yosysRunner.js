@@ -376,6 +376,28 @@ function collectProjectFiles(targetFile) {
 }
 
 /**
+ * Merge additional project/work-library VHDL files with locally discovered VHDL files,
+ * deduplicating paths, skipping unrelated testbenches, and preserving dependency order.
+ */
+function mergeExtraVhdlFiles(localFiles, extraVhdlFiles, targetFile) {
+  const absTarget = path.resolve(targetFile);
+  const targetIsTb = isLikelyTestbenchFile(absTarget);
+  const seen = new Set();
+  const merged = [];
+  for (const f of [...(localFiles || []), ...(extraVhdlFiles || [])]) {
+    if (!f || !isVhdlFile(f)) continue;
+    const norm = path.resolve(f);
+    if (seen.has(norm)) continue;
+    if (!fs.existsSync(norm)) continue;
+    if (!targetIsTb && isLikelyTestbenchFile(norm) && norm !== absTarget) continue;
+    seen.add(norm);
+    merged.push(norm);
+  }
+  merged.sort((a, b) => rankVhdlFile(a, absTarget) - rankVhdlFile(b, absTarget) || a.localeCompare(b));
+  return merged;
+}
+
+/**
  * Parse Yosys `src` attribute string into an array of { file, startLine, startCol, endLine, endCol }.
  */
 function parseSrcAttr(srcStr, baseDir) {
@@ -723,7 +745,9 @@ function elaborateModule({ yosysPath, targetFile, topModule, logger, toolchain, 
     const { files: localFiles, projectRoot } = collectProjectFiles(targetFile);
     const modName = topModule || extractModuleName(targetFile);
     const closure = vhdlMode ? null : resolveDesignClosure({ targetFile, topModule: modName, files: localFiles, searchFiles });
-    const files = closure ? [...closure.extraFiles, ...localFiles] : localFiles;
+    const files = vhdlMode
+      ? mergeExtraVhdlFiles(localFiles, extraVhdlFiles, targetFile)
+      : (closure ? [...closure.extraFiles, ...localFiles] : localFiles);
     const includeArgs = closure ? closure.includeDirs.map(d => ` -I ${yosysQuote(d)}`).join('') : '';
     if (closure && closure.extraFiles.length > 0 && logger) {
       logger.info(`Found ${closure.extraFiles.length} more source file(s) for ${modName} elsewhere in the project`);
@@ -1081,7 +1105,9 @@ function estimateGateStats({ yosysPath, targetFile, topModule, logger, languageS
     const { files: localFiles, projectRoot } = collectProjectFiles(targetFile);
     const modName = topModule || extractModuleName(targetFile);
     const closure = vhdlMode ? null : resolveDesignClosure({ targetFile, topModule: modName, files: localFiles, searchFiles });
-    const files = closure ? [...closure.extraFiles, ...localFiles] : localFiles;
+    const files = vhdlMode
+      ? mergeExtraVhdlFiles(localFiles, extraVhdlFiles, targetFile)
+      : (closure ? [...closure.extraFiles, ...localFiles] : localFiles);
     const includeArgs = closure ? closure.includeDirs.map(d => ` -I ${yosysQuote(d)}`).join('') : '';
     let missing = null;
     const tmpStatJson = path.join(
@@ -1584,6 +1610,7 @@ module.exports = {
   isVhdlFile,
   extractModuleName,
   collectProjectFiles,
+  mergeExtraVhdlFiles,
   parseSrcAttr,
   classifyCellSymbol,
   classifyStatCategory,

@@ -262,6 +262,7 @@
    *   wires by net id, and how far each block has to move right to make room for them
    */
   function routeColumns(rects, nets) {
+    if (!rects.size) return { wires: new Map(), shifts: new Map() };
     // Columns are the groups of blocks whose horizontal extents overlap.
     const columns = [];
     const columnOf = new Map();

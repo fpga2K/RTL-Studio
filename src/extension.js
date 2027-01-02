@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
-const { elaborateModule, estimateGateStats, extractModuleName, findInstantiatedDut, isVhdlFile, collectProjectFiles, resolveDesignClosure } = require('./yosysRunner');
+const { elaborateModule, estimateGateStats, extractModuleName, findInstantiatedDut, isVhdlFile, collectProjectFiles, mergeExtraVhdlFiles, resolveDesignClosure } = require('./yosysRunner');
 const { generateVhdlBlackboxStubs } = require('./vhdlStubGen');
 const { ArtifactCache, computeFilesHash } = require('./artifactCache');
 const { extractFsm, detectFsmVariables, computeFsmDotLayout } = require('./fsmExtractor');
@@ -100,9 +100,10 @@ const {
 let currentPanel = null;
 let currentGraph = null;
 let currentTargetFile = null;
+let currentTopModule = null;
 let navHistory = []; // [{ moduleName, targetFile }]
 let navIndex = -1;
-const graphCache = new Map(); // cacheKey -> graph (cleared on reload)
+const graphCache = new Map(); // cacheKey -> graph (cleared on reload/regenerate)
 let artifactCache = null;
 let fsmPanel = null;
 let fsmSession = null; // { filePath, stateVar, language, rankdir }
@@ -684,6 +685,7 @@ function getWebviewHtml(context, webview) {
       <button id="btnZoomIn" title="Zoom in">+</button>
       <button id="btnZoomOut" title="Zoom out">−</button>
       <button id="btnReload" title="Re-elaborate with Yosys read_slang">Reload</button>
+      <button id="btnRegenerate" title="Clear cached schematic and regenerate fresh from current work library and source files">Regenerate</button>
       <button id="btnExport" title="Save SVG">Export SVG</button>
     </div>
   </div>
@@ -720,14 +722,18 @@ function isEmptySchematicGraph(g) {
 }
 
 function computeSchematicCacheKey({ targetFile, modName, standards, toolArgs, toolchain, extraVhdlFiles = [], searchFiles = [] }) {
-  const projFiles = collectProjectFiles(targetFile).files;
-  if (!isVhdlFile(targetFile)) {
-    projFiles.push(...resolveDesignClosure({ targetFile, topModule: modName, files: projFiles, searchFiles }).extraFiles);
-  }
+  const localFiles = collectProjectFiles(targetFile).files;
+  const projFiles = isVhdlFile(targetFile)
+    ? mergeExtraVhdlFiles(localFiles, extraVhdlFiles, targetFile)
+    : [
+        ...localFiles,
+        ...resolveDesignClosure({ targetFile, topModule: modName, files: localFiles, searchFiles }).extraFiles,
+        ...extraVhdlFiles
+      ];
   return computeFilesHash({
     kind: 'schematicGraph',
     topModule: modName,
-    files: [...projFiles, ...extraVhdlFiles],
+    files: projFiles,
     extra: {
       schemaVersion: 13,
       targetFile: path.resolve(targetFile),
@@ -737,6 +743,28 @@ function computeSchematicCacheKey({ targetFile, modName, standards, toolArgs, to
       dotPath: toolchain.dot
     }
   });
+}
+
+/**
+ * Clear both in-memory and persistent disk schematic caches, re-index any updated
+ * library files, and regenerate the RTL schematic from scratch.
+ */
+async function regenerateSchematic(context, targetFile, topModule) {
+  const cache = getArtifactCache(context);
+  graphCache.clear();
+  cache.clear();
+  if (activeProjectManager && activeHdlIndex && typeof activeProjectManager.getResolvedLibraryFiles === 'function') {
+    for (const lf of activeProjectManager.getResolvedLibraryFiles()) {
+      if (lf && lf.absPath && fs.existsSync(lf.absPath)) {
+        activeHdlIndex.indexFileFromDisk(lf.absPath);
+      }
+    }
+  }
+  const modName = topModule || extractModuleName(targetFile);
+  if (activeLogger) {
+    activeLogger.info(`Regenerating schematic for ${modName} (cleared in-memory and disk cache; re-reading work library and source files)`);
+  }
+  return loadAndRenderModule(context, targetFile, modName, 'regenerate');
 }
 
 async function loadAndRenderModule(context, targetFile, topModule, mode = 'push') {
@@ -762,6 +790,8 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
     currentPanel.onDidDispose(() => {
       currentPanel = null;
       currentGraph = null;
+      currentTargetFile = null;
+      currentTopModule = null;
       navHistory = [];
       navIndex = -1;
       graphCache.clear();
@@ -803,6 +833,33 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
           navIndex = idx;
           const entry = navHistory[navIndex];
           await loadAndRenderModule(context, entry.targetFile, entry.moduleName, 'navigate');
+        }
+        return;
+      }
+
+      if (msg.type === 'regenerate') {
+        const regenFile = currentTargetFile || (navHistory[navIndex] && navHistory[navIndex].targetFile);
+        const regenMod = (currentGraph && currentGraph.moduleName) || currentTopModule || (navHistory[navIndex] && navHistory[navIndex].moduleName);
+        if (regenFile) {
+          try {
+            await regenerateSchematic(context, regenFile, regenMod);
+          } catch (err) {
+            vscode.window.showErrorMessage(err.message);
+          }
+        }
+        return;
+      }
+
+      if (msg.type === 'reload') {
+        const reloadFile = currentTargetFile || (navHistory[navIndex] && navHistory[navIndex].targetFile);
+        const reloadMod = (currentGraph && currentGraph.moduleName) || currentTopModule || (navHistory[navIndex] && navHistory[navIndex].moduleName);
+        if (reloadFile) {
+          graphCache.clear();
+          try {
+            await loadAndRenderModule(context, reloadFile, reloadMod, 'reload');
+          } catch (err) {
+            vscode.window.showErrorMessage(err.message);
+          }
         }
         return;
       }
@@ -859,11 +916,6 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
         // valid elaboration target; use the entity declared in the submodule file.
         const subTop = isVhdlFile(subFile) ? (extractModuleName(subFile) || block.type) : block.type;
         await loadAndRenderModule(context, subFile, subTop, 'push');
-      } else if (msg.type === 'reload') {
-        if (currentTargetFile && currentGraph) {
-          graphCache.clear();
-          await loadAndRenderModule(context, currentTargetFile, currentGraph.moduleName, 'reload');
-        }
       } else if (msg.type === 'exportSvg') {
         const defaultUri = vscode.Uri.file(
           path.join(currentGraph.projectRoot, `${currentGraph.moduleName}_schematic.svg`)
@@ -900,14 +952,15 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
               targetFile: currentTargetFile, topModule: reqMod, files: projFiles, searchFiles
             }).extraFiles);
           }
-          const extraVhdlFiles = !isVhdlFile(currentTargetFile)
-            ? getActiveProjectVhdlFiles(activeProjectManager)
-            : [];
+          const extraVhdlFiles = getActiveProjectVhdlFiles(activeProjectManager);
+          const gateFiles = isVhdlFile(currentTargetFile)
+            ? mergeExtraVhdlFiles(projFiles, extraVhdlFiles, currentTargetFile)
+            : [...projFiles, ...extraVhdlFiles];
           const cache = getArtifactCache(context);
           const gateCacheKey = computeFilesHash({
             kind: 'gateStats',
             topModule: reqMod,
-            files: [...projFiles, ...extraVhdlFiles],
+            files: gateFiles,
             extra: { targetFile: path.resolve(currentTargetFile), standards, toolArgs, yosysPath }
           });
           let gateStats = cache.get(gateCacheKey);
@@ -951,14 +1004,14 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
   }
 
   const modName = topModule || extractModuleName(targetFile);
+  currentTargetFile = targetFile;
+  currentTopModule = modName;
   currentPanel.title = `RTL: ${modName}`;
 
   const standards = activeProjectManager ? activeProjectManager.getEffectiveLanguageStandardsForFile(targetFile) : undefined;
   const toolArgs = getToolArgs(activeProjectManager);
   const toolchain = getToolchain();
-  const extraVhdlFiles = !isVhdlFile(targetFile)
-    ? getActiveProjectVhdlFiles(activeProjectManager)
-    : [];
+  const extraVhdlFiles = getActiveProjectVhdlFiles(activeProjectManager);
   const searchFiles = getModuleSearchFiles(activeProjectManager);
   const cache = getArtifactCache(context);
   const graphCacheKey = computeSchematicCacheKey({
@@ -971,7 +1024,8 @@ async function loadAndRenderModule(context, targetFile, topModule, mode = 'push'
     searchFiles
   });
 
-  let cachedGraph = mode !== 'reload' ? (graphCache.get(graphCacheKey) || cache.get(graphCacheKey)) : null;
+  const bypassCache = mode === 'reload' || mode === 'regenerate';
+  let cachedGraph = !bypassCache ? (graphCache.get(graphCacheKey) || cache.get(graphCacheKey)) : null;
   if (isEmptySchematicGraph(cachedGraph)) cachedGraph = null;
   let graph = cachedGraph;
   if (graph && !graphCache.has(graphCacheKey)) {
@@ -1366,7 +1420,7 @@ function activate(context) {
         }
         try {
           const standards = projectManager.getEffectiveLanguageStandardsForFile(file);
-          const vhFiles = !isVhdlFile(file) ? extraVhdlFiles : [];
+          const vhFiles = extraVhdlFiles;
           const searchFiles = getModuleSearchFiles(projectManager);
           const key = computeSchematicCacheKey({
             targetFile: file,
@@ -4074,4 +4128,15 @@ function deactivate() {
   }
 }
 
-module.exports = { activate, deactivate, captureSettingsIntoFile, readConfiguredValue, migrateLegacySettings, getToolArgs };
+module.exports = {
+  activate,
+  deactivate,
+  captureSettingsIntoFile,
+  readConfiguredValue,
+  migrateLegacySettings,
+  getToolArgs,
+  getWebviewHtml,
+  computeSchematicCacheKey,
+  loadAndRenderModule,
+  regenerateSchematic
+};

@@ -125,12 +125,12 @@ test.describe('Schematic viewer — rendering', () => {
 
     const group = page.locator(`.net-group[data-id="${busNet.id}"]`);
     await expect(group.locator('.net-wire').first()).toHaveClass(/bus/);
-    await expect(group.locator('.net-badge-text')).toHaveText(`[${busNet.width}]`);
+    await expect(page.locator(`.net-label[data-net="${busNet.id}"] .net-badge-text`)).toHaveText(`[${busNet.width}]`);
 
     const scalarNet = graph.nets.find(n => n.width === 1 && n.driver);
     const scalarGroup = page.locator(`.net-group[data-id="${scalarNet.id}"]`);
     await expect(scalarGroup.locator('.net-wire').first()).not.toHaveClass(/bus/);
-    await expect(scalarGroup.locator('.net-badge-text')).toHaveCount(0);
+    await expect(page.locator(`.net-label[data-net="${scalarNet.id}"] .net-badge-text`)).toHaveCount(0);
   });
 
   test('renders VHDL elaborated schematics with lowercase unit names', async ({ page }) => {
@@ -482,17 +482,21 @@ test.describe('Schematic viewer — toolbar', () => {
     const before = await transform(page);
 
     await page.locator('#btnZoomIn').click();
+    await settle(page);
     const zoomedIn = await transform(page);
     expect(zoomedIn.scale).toBeGreaterThan(before.scale);
 
     await page.locator('#btnZoomOut').click();
+    await settle(page);
     const zoomedOut = await transform(page);
     expect(zoomedOut.scale).toBeCloseTo(before.scale, 5);
 
     for (let i = 0; i < 30; i += 1) await page.locator('#btnZoomIn').click();
+    await settle(page);
     expect((await transform(page)).scale).toBeLessThanOrEqual(4.0001);
 
     for (let i = 0; i < 45; i += 1) await page.locator('#btnZoomOut').click();
+    await settle(page);
     expect((await transform(page)).scale).toBeGreaterThanOrEqual(0.0499);
   });
 
@@ -502,6 +506,7 @@ test.describe('Schematic viewer — toolbar', () => {
 
     await page.locator('#btnZoomIn').click();
     await page.locator('#btnZoomIn').click();
+    await settle(page);
     const zoomed = await transform(page);
     expect(zoomed.scale).not.toBeCloseTo(initial.scale, 3);
 
@@ -544,12 +549,16 @@ test.describe('Schematic viewer — toolbar', () => {
     await expect(page.locator('#canvasWrap')).not.toHaveClass(/dragging/);
   });
 
-  test('reload and export SVG post to the extension', async ({ page }) => {
+  test('reload, regenerate, and export SVG post to the extension', async ({ page }) => {
     const graph = await openFixture(page, 'rtlSv');
     let mark = await messageCount(page);
 
     await page.locator('#btnReload').click();
     expect(await sentSince(page, mark)).toEqual([{ type: 'reload' }]);
+
+    mark = await messageCount(page);
+    await page.locator('#btnRegenerate').click();
+    expect(await sentSince(page, mark)).toEqual([{ type: 'regenerate' }]);
 
     mark = await messageCount(page);
     await page.locator('#btnExport').click();
@@ -558,6 +567,22 @@ test.describe('Schematic viewer — toolbar', () => {
     expect(sent[0].type).toBe('exportSvg');
     expect(sent[0].svgText).toContain(`<svg`);
     expect(sent[0].svgText).toContain(`viewBox="0 0 ${Math.ceil(graph.layout ? graph.layout.width : 0)}`);
+  });
+
+  test('regenerate button remains clickable when an elaboration error is displayed', async ({ page }) => {
+    await page.goto(HARNESS_URL);
+    await page.evaluate(() => {
+      window.__harness.send({
+        type: 'error',
+        moduleName: 'top_missing_sub',
+        message: 'ERROR: Module sub_core not found'
+      });
+    });
+
+    await expect(page.locator('#errorTitle')).toBeVisible();
+    const mark = await messageCount(page);
+    await page.locator('#btnRegenerate').click();
+    expect(await sentSince(page, mark)).toEqual([{ type: 'regenerate' }]);
   });
 
   test('exported SVG embeds the viewer stylesheet so it renders styled outside VS Code', async ({ page, browser }) => {

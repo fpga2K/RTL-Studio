@@ -1428,6 +1428,12 @@
   document.getElementById('btnReload').addEventListener('click', () => {
     vscode.postMessage({ type: 'reload' });
   });
+  const btnRegenerate = document.getElementById('btnRegenerate');
+  if (btnRegenerate) {
+    btnRegenerate.addEventListener('click', () => {
+      vscode.postMessage({ type: 'regenerate' });
+    });
+  }
   document.getElementById('btnExport').addEventListener('click', () => {
     if (!layoutState) return;
     const clone = svg.cloneNode(true);
